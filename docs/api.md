@@ -141,8 +141,11 @@ Source offsets are captured before BabelDOC groups styles and formulas, then
 updated together with any conservative mathematical-mark repair before the
 session is frozen. Discontinuous style and link runs have separate annotation entries.
 
-New extraction groups existing formulas, confirmed mathematical-font glyphs and
-Unicode mathematical operators with adjacent variables, digits and delimiters.
+Extraction uses BabelDOC's formula groups first. An intact group retains its
+original glyphs, graphics and baseline. The bridge joins additional variables,
+digits or delimiters only when there is evidence for a larger expression. It
+recognizes a small set of publisher-specific math fonts that BabelDOC misses;
+a body font name containing `Math` or `Symbol` is not sufficient.
 Exact seed boundaries and changes between variable/prose scripts keep adjacent
 text translatable, including CJK prose without intervening spaces. Prose words
 bound the groups; italics or missing font Unicode mappings alone are not sufficient
@@ -163,10 +166,14 @@ longer drawn separately. Ambiguous candidates, trailing reference-like scripts,
 vertical text, structured rows and already complete native formulas are not
 reassigned. Spatial gaps and line/context boundaries stop expansion; detached
 accent runs and inferred wide spaces do not establish a complete formula.
-For a stacked inline fraction, a thin inline image mask that paints a horizontal
-rule between matching numerator and denominator glyphs travels with them. Its
-reference text uses `/`, but fillback draws the original rule, not a slash.
-A transparent mask is not evidence of division.
+For a simple stacked inline fraction, a bar that BabelDOC already assigned
+stays with its formula. Only an unassigned bar can be moved from the page, and
+only when its position, drawing scope and paint order agree with a unique
+numerator and denominator. Either a solid inline stencil or a thin horizontal
+stroke can provide that evidence. Both ownership paths use `/` in read-only
+reference text; fillback paints the original graphic exactly once, not a slash.
+A transparent mask, a radical bar without a numerator, or an ambiguous path
+is not evidence of division.
 
 Protection ranges follow complete original glyph spans, including spaces introduced
 by Unicode NFKC normalization. If source mapping or object protection remains
@@ -286,15 +293,16 @@ legacy text-only behavior; recovery does not rerun extraction to supplement them
 
 ## Session recovery
 
-After `/extract`, the bridge saves the unmodified BabelDOC IL, corrected input
+After `/extract`, the bridge saves the frozen policy-edited BabelDOC IL, corrected input
 PDF, MediaBox information, paragraph index, page selection and dependency versions
-as a session snapshot. The compressed native graph also preserves shared aliases,
-lazy graphics-state history and the parser's original page-object map.
+as a session snapshot. The native IR retains the indexed font, style, formula and
+graphics pools and the parser's original page-object map.
 `session.json` is committed last, so only complete snapshots can be restored.
 Rust writes gzip JSON and calculates its checksum while writing. Recovery verifies
-that checksum before decoding the graph. This does not change the snapshot schema.
-The full `styles_and_formulas.json` diagnostic dump is generated only with
-`WENYI_BABELDOC_DEBUG=1`; it is not needed to produce paragraphs or restore a session.
+that checksum before decoding the graph.
+With `WENYI_BABELDOC_DEBUG=1`, `styles_and_formulas.json` shows the Python
+policy projection for inspection. It is not the native checkpoint and is not
+needed to produce paragraphs or restore a session.
 
 A service restart can lazily restore the original `session_id` without rerunning
 layout recognition. Every `/fillback` loads a fresh copy of the frozen IL,
@@ -302,11 +310,13 @@ so retries do not reuse objects modified by an earlier fillback or typesetting p
 If `/fillback` is the first request after restart it consumes the graph validated
 by that restore; the in-memory session registry caches metadata, not mutable graphs.
 Unknown, missing or blank translations are rejected rather than silently skipped.
+If BabelDOC cannot fit a translation and falls back to the source, `/fillback`
+returns HTTP 400 instead of delivering that page as translated. A shorter
+translation can be retried against the same session.
 
 Recovery requires matching Python/BabelDOC versions, the pinned native engine
-revision and valid snapshot file checksums. The 0.7.1 bridge uses a new native
-snapshot format: 0.5/0.6 pickle and legacy JSON sessions are rejected, not loaded
-or automatically migrated.
+revision and valid snapshot file checksums. BabelDOC 0.8.1 uses a different IR:
+0.7.1 snapshots, older pickle files and legacy JSON sessions are not migrated.
 Finish old tasks in their original environment, or run `/extract` again from the
 original PDF in the new environment.
 

@@ -7,11 +7,28 @@ from types import SimpleNamespace as NS
 
 from wenyi_babeldoc_bridge.annotations import _characters, source_glyph_offsets
 from wenyi_babeldoc_bridge.math_attachments import (
-    attach_math_marks,
     encoded_math_accents,
     math_accent_checker,
+    plan_math_marks,
 )
+from wenyi_babeldoc_bridge.math_fonts import fallback_font_ids, fallback_fonts_by_scope
 from wenyi_babeldoc_bridge.protected_objects import prepare_protected_annotations
+
+
+def attach_math_marks(page, offsets, *, bb, **kwargs):
+    """Exercise the successful projection/commit path without a PDF renderer."""
+    repairs = plan_math_marks(
+        page, offsets, fallback_fonts=fallback_fonts_by_scope(page), **kwargs
+    )
+    transferred = set()
+    for index, repair in repairs.items():
+        with repair.projected(
+            page.pdf_paragraph[index], offsets[index], bb, transferred
+        ) as (_, mapped):
+            offsets[index] = mapped
+    if transferred:
+        page.pdf_character = [c for c in page.pdf_character if id(c) not in transferred]
+    return {index: repair.pairs for index, repair in repairs.items()}
 
 
 def glyph(text, x, y=20, size=12, *, font="math", xobj=0):
@@ -38,6 +55,7 @@ FONTS = [
     NS(font_id="math", name="AdvPSMI", xref_id=None),
     NS(font_id="body", name="TimesRoman", xref_id=None),
 ]
+FALLBACK_FONTS = fallback_font_ids(FONTS)
 
 
 class MathAttachmentTests(unittest.TestCase):
@@ -67,7 +85,7 @@ class MathAttachmentTests(unittest.TestCase):
         source, items, _ = prepare_protected_annotations(
             para,
             [],
-            fonts=FONTS,
+            fallback_fonts=FALLBACK_FONTS,
             bb=BB,
             offsets=offsets[0],
             attachments=groups[0],
@@ -108,7 +126,7 @@ class MathAttachmentTests(unittest.TestCase):
                     source, items, _ = prepare_protected_annotations(
                         para,
                         [],
-                        fonts=FONTS,
+                        fallback_fonts=FALLBACK_FONTS,
                         bb=BB,
                         offsets=offsets[0],
                         attachments=groups[0],
@@ -132,7 +150,12 @@ class MathAttachmentTests(unittest.TestCase):
         self.assertEqual(page.pdf_character, [])
         self.assertEqual(para.unicode, "C=k2S")
         source, items, _ = prepare_protected_annotations(
-            para, [], fonts=FONTS, bb=BB, offsets=offsets[0], attachments=groups[0]
+            para,
+            [],
+            fallback_fonts=FALLBACK_FONTS,
+            bb=BB,
+            offsets=offsets[0],
+            attachments=groups[0],
         )
         self.assertEqual(source, "")
         self.assertEqual(len([a for a in items if a.get("protected")]), 1)
@@ -169,6 +192,18 @@ class MathAttachmentTests(unittest.TestCase):
         self.assertFalse(groups)
         self.assertEqual(page.pdf_character, [footnote])
 
+    def test_nonpainting_page_marks_stay_out_of_math_repairs(self):
+        for mode in (3, 7):
+            with self.subTest(mode=mode):
+                para = paragraph(
+                    [glyph("C", 24), glyph("=", 32), glyph("k", 40), glyph("S", 53.5)]
+                )
+                mark = glyph("2", 46, 26, 7, font="body")
+                mark.visual_roundtrip_text_render_mode = mode
+                page, _, groups = self.normalize(para, [mark])
+                self.assertFalse(groups)
+                self.assertEqual(page.pdf_character, [mark])
+
     def test_unique_accent_can_bind_an_isolated_variable_in_an_ordinary_font(self):
         mark, base = glyph("ˆ", 42, 23, font="body"), glyph("M", 40, font="body")
         mark.box.x2 = 45
@@ -176,7 +211,12 @@ class MathAttachmentTests(unittest.TestCase):
         _, offsets, groups = self.normalize(para)
         self.assertEqual(para.unicode, " Mˆ")
         _, items, _ = prepare_protected_annotations(
-            para, [], fonts=FONTS, bb=BB, offsets=offsets[0], attachments=groups[0]
+            para,
+            [],
+            fallback_fonts=FALLBACK_FONTS,
+            bb=BB,
+            offsets=offsets[0],
+            attachments=groups[0],
         )
         self.assertEqual(
             [a["object_source"] for a in items if a.get("protected")], ["Mˆ"]
@@ -254,7 +294,7 @@ class MathAttachmentTests(unittest.TestCase):
         source, items, _ = prepare_protected_annotations(
             para,
             [],
-            fonts=page.pdf_font,
+            fallback_fonts=fallback_font_ids(page.pdf_font),
             bb=BB,
             offsets=offsets[0],
             attachments=groups[0],
@@ -362,7 +402,12 @@ class MathAttachmentTests(unittest.TestCase):
         _, offsets, groups = self.normalize(para, [script])
         self.assertTrue(groups)
         _, items, _ = prepare_protected_annotations(
-            para, [], fonts=FONTS, bb=BB, offsets=offsets[0], attachments=groups[0]
+            para,
+            [],
+            fallback_fonts=FALLBACK_FONTS,
+            bb=BB,
+            offsets=offsets[0],
+            attachments=groups[0],
         )
         self.assertTrue(any("k2" in a.get("object_source", "") for a in items))
 
@@ -432,7 +477,7 @@ class MathAttachmentTests(unittest.TestCase):
                 source, items, _ = prepare_protected_annotations(
                     para,
                     [],
-                    fonts=FONTS,
+                    fallback_fonts=FALLBACK_FONTS,
                     bb=BB,
                     offsets=offsets[0],
                     attachments=groups[0],
@@ -479,7 +524,12 @@ class MathAttachmentTests(unittest.TestCase):
         self.assertEqual(para.unicode, "=k~2S")
         self.assertEqual(groups[0], [(base, accent), (base, script)])
         source, items, _ = prepare_protected_annotations(
-            para, [], fonts=FONTS, bb=BB, offsets=offsets[0], attachments=groups[0]
+            para,
+            [],
+            fallback_fonts=FALLBACK_FONTS,
+            bb=BB,
+            offsets=offsets[0],
+            attachments=groups[0],
         )
         self.assertEqual(source, "")
         self.assertEqual([a["object_source"] for a in items], ["=k~2S"])
@@ -496,7 +546,12 @@ class MathAttachmentTests(unittest.TestCase):
         groups = attach_math_marks(page, offsets, bb=BB)
         self.assertEqual(groups[0], [(base, accent)])
         source, items, _ = prepare_protected_annotations(
-            para, [], fonts=FONTS, bb=BB, offsets=offsets[0], attachments=groups[0]
+            para,
+            [],
+            fallback_fonts=FALLBACK_FONTS,
+            bb=BB,
+            offsets=offsets[0],
+            attachments=groups[0],
         )
         self.assertEqual(source.strip(), "")
         self.assertEqual([a["object_source"] for a in items], ["k~ n"])

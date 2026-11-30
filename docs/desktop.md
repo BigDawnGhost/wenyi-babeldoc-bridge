@@ -11,7 +11,7 @@ while all platforms share a model/font ZIP.
 ## Build environment and verification
 
 The **Desktop plugin** workflow builds with Python 3.12 and
-`desktop-constraints.txt` (BabelDOC 0.7.1 and compatible dependency APIs).
+`desktop-constraints.txt` (BabelDOC 0.8.1 and compatible dependency APIs).
 The shared `pymupdf>=1.26.7,<2` requirement also applies to these builds.
 Both HTTP and Desktop use the same bridge-owned PyO3 extension over upstream
 Rust stages. Source builds require Rust/Cargo; frozen plugins do not.

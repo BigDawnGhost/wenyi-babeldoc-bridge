@@ -98,7 +98,7 @@ class NativeParserTests(unittest.TestCase):
                         return_value=RowStructure([]),
                     ),
                     patch(
-                        "wenyi_babeldoc_bridge.pipeline.attach_math_marks",
+                        "wenyi_babeldoc_bridge.pipeline.plan_math_marks",
                         return_value={},
                     ),
                     patch(

@@ -1,70 +1,66 @@
-"""Generate the native artifact reader from the pinned upstream IL schema."""
+"""Generate readers for the pinned Rust IR's serialized fields and constructors.
 
-from __future__ import annotations
+Read git objects, not mutable working files. The input is upstream codegen output
+(not arbitrary Rust); field types are inferred and checked by the Rust compiler.
+"""
 
 import argparse
-import dataclasses
-import runpy
+import re
 import subprocess
-import sys
-from importlib import import_module
 from pathlib import Path
+
+REV = "082cfd5b71eb6372a303dc692102314b7d9f5d43"
+STAGES = (
+    "LayoutParser",
+    "StylesAndFormulas",
+    "ParagraphFinder",
+    "Translation",
+    "Writer",
+)
+UNUSED_STAGES = ("Parser", "ScanDetection", "AddDebugInformation", "Typesetting")
 
 
 def generate(source: Path, destination: Path) -> None:
-    sys.path.insert(0, str(source / "scripts"))
-    # These modules belong to the caller's pinned upstream source checkout.
-    rust_type = import_module("generate_il_rust").rust_type
-    fields = import_module("il_rust_m").fields
+    def read(path):
+        return subprocess.check_output(
+            ["git", "-C", source, "show", f"{REV}:rust/ir/src/{path}.rs"],
+            encoding="utf-8",
+        )
 
-    schema = runpy.run_path(
-        str(source / "babeldoc/format/pdf/document_il/il_version_1.py")
-    )
-    classes = [
-        value
-        for value in schema.values()
-        if isinstance(value, type) and dataclasses.is_dataclass(value)
-    ]
-    lines = [
-        "// Generated from BabelDOC 0.7.1's field declarations; do not edit by hand.",
-        "impl Loader {",
-        "fn data(&mut self, kind: &str, value: &Value, path: &str) -> Result<NodeData> {",
-        "Ok(match kind {",
-    ]
-    for cls in classes:
-        name = cls.__name__
-        if name == "PdfPath":
-            lines.append(
-                '"PdfPath" => NodeData::PdfPath(DataPdfPath::new('
-                'scalar(&value["x"])?, scalar(&value["y"])?, '
-                'scalar::<Option<String>>(&value["op"])?.map(PathOp::from), '
-                'scalar(&value["has_xy"])?)),'
-            )
+    schema = read("generated")
+    pools = read("pools")
+    lines = ["// Generated from BabelDOC v0.8.1; do not edit."]
+    for name in re.findall(r"^pub struct (\w+)\(pub \w+\);", schema, re.M):
+        lines.append(f"newtype!({name});")
+    for kind, name, body in re.findall(
+        r"^pub (struct|enum) (\w+) \{\n(.*?)^\}", schema + "\n" + pools, re.M | re.S
+    ):
+        if name.startswith(UNUSED_STAGES) or name in (
+            "StylePool",
+            "FormulaReportError",
+            "FormulaDisposition",
+            "TranslationParagraph",
+        ):
             continue
-        lines.append(f'"{name}" => NodeData::{name}(Data{name} {{')
-        for _, field, optional, many, child, scalar_type in fields(cls, rust_type):
-            key = f'value["{field}"]'
-            location = f'&format!("{{path}}.{field}")'
-            if child:
-                method = "many" if many else "optional" if optional else "edge"
-                expression = f'self.{method}("{child}", &{key}, {location})?'
-            elif scalar_type == "Option<Instructions>":
-                expression = f"self.instructions(&{key})?"
+        if kind == "struct":
+            fields = re.findall(r"^    (?:pub )?(\w+):", body, re.M)
+            if name.startswith(STAGES):
+                lines.append(f"object!({name}({', '.join(fields)}));")
             else:
-                expression = f"scalar::<{scalar_type}>(&{key})?"
-                if name == "PdfCurve" and field == "ctm":
-                    expression = f"({expression}).into()"
-            ident = "r#box" if field == "box" else field
-            lines.append(f"{ident}: {expression},")
-        lines.append("}),")
-    lines.extend(
-        [
-            '_ => return Err(format!("unknown IL kind: {kind}").into()),',
-            "})",
-            "}",
-            "}",
-        ]
-    )
+                lines.append(f"record!({name} {{ {', '.join(fields)} }});")
+        else:
+            variants = []
+            # Each variant in the generated source is either unit, newtype or record.
+            for match in re.finditer(
+                r"\s*(\w+)(?:\(([^;\n]+?)\)|\s*\{([^}]+)\})?,", body
+            ):
+                variant, inner, args = match.groups()
+                if inner:
+                    variant += "(value)"
+                if args:
+                    variant += " { " + ", ".join(re.findall(r"(\w+):", args)) + " }"
+                variants.append(variant)
+            lines.append(f"variants!({name} {{ {', '.join(variants)} }});")
     destination.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -73,9 +69,4 @@ if __name__ == "__main__":
     parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    revision = subprocess.check_output(
-        ["git", "-C", str(args.source), "rev-parse", "HEAD"], text=True
-    ).strip()
-    if revision != "d922e2b0c5a353bde8731921eb442c07ae75849d":
-        raise SystemExit("Use the unmodified BabelDOC v0.7.1 source checkout")
     generate(args.source, args.output)

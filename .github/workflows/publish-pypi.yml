@@ -141,7 +141,7 @@ jobs:
           cd "$smoke"
           "$python" -I check_installed_distribution.py --expected-version "$EXPECTED_VERSION" \
             tests test_schema test_session_snapshot test_session_cleanup test_babeldoc_parser \
-            test_desktop_runtime test_babeldoc_integration test_native
+            test_desktop_runtime test_babeldoc_integration test_native test_ir_projection
       - uses: actions/upload-artifact@v4
         with:
           name: pypi-sdist
@@ -174,16 +174,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: pypa/cibuildwheel@v3.3
         env:
-          CIBW_BUILD: cp310-*
+          CIBW_BUILD: cp311-*
           CIBW_SKIP: "*-musllinux_* *-win32 *-manylinux_i686"
           CIBW_ARCHS: ${{ matrix.arch }}
           CIBW_BEFORE_ALL_LINUX: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           CIBW_ENVIRONMENT_LINUX: 'PATH="$HOME/.cargo/bin:$PATH"'
           CIBW_ENVIRONMENT_MACOS: 'MACOSX_DEPLOYMENT_TARGET="13.0"'
           CIBW_TEST_REQUIRES: httpx
-          CIBW_TEST_SOURCES: tests/test_native.py tests/test_schema.py scripts/check_installed_distribution.py
+          CIBW_TEST_SOURCES: tests/test_native.py tests/test_ir_projection.py tests/test_schema.py scripts/check_installed_distribution.py
           CIBW_TEST_COMMAND: >-
-            python -I scripts/check_installed_distribution.py tests test_native test_schema
+            python -I scripts/check_installed_distribution.py tests test_native test_ir_projection test_schema
           CARGO_BUILD_JOBS: "4"
       - uses: actions/upload-artifact@v4
         with:

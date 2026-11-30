@@ -7,13 +7,16 @@ import re
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from copy import copy
+from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
 from typing import Any
 
 from . import _native
-from .annotations import _characters, _rect, _source_characters
-from .protected_objects import _MATH_FONT, _variable_letter
+from .annotations import _characters, _rect, _source_characters, paints_text
+from .protected_objects import _variable_letter
 
 logger = logging.getLogger(__name__)
 # These are accent candidates, not replacements for the original PDF glyphs.
@@ -153,7 +156,7 @@ def _same_context(left: Any, right: Any) -> bool:
 
 
 def _math_base(
-    char: Any, peers: list[Any], names: dict[str, str], *, accent: bool = False
+    char: Any, peers: list[Any], math_glyphs: set[int], *, accent: bool = False
 ) -> bool:
     """Require math evidence or a unique accent over an isolated variable."""
     text = _text(char)
@@ -162,7 +165,7 @@ def _math_base(
     size = char.pdf_style.font_size
     if not size or size <= 0:
         return False
-    if _MATH_FONT.search(names.get(char.pdf_style.font_id, "")) or any(
+    if id(char) in math_glyphs or any(
         "MATHEMATICAL" in unicodedata.name(c, "") for c in char.char_unicode or ""
     ):
         return True
@@ -185,7 +188,7 @@ def _math_base(
 
 
 def _has_continuation(
-    base: Any, slot: str, peers: list[Any], names: dict[str, str]
+    base: Any, slot: str, peers: list[Any], math_glyphs: set[int]
 ) -> bool:
     """Claim loose scripts only inside math, not as trailing citation/footnote marks."""
     size = base.pdf_style.font_size
@@ -203,10 +206,10 @@ def _has_continuation(
             continue
         if (
             _text(other) in _OPERATORS
-            or _math_base(other, peers, names)
+            or _math_base(other, peers, math_glyphs)
             or (
                 other.pdf_style.font_id == base.pdf_style.font_id
-                and _math_base(other, peers, names, accent=True)
+                and _math_base(other, peers, math_glyphs, accent=True)
             )
         ):
             return True
@@ -384,21 +387,49 @@ def _rewrite_source(
     offsets.update(mapped)
 
 
-def attach_math_marks(
+@dataclass
+class MarkRepair:
+    pairs: list[Attachment]
+    moves: list[tuple[Any, Any, str]]
+    text_of: Callable[[Any], str]
+
+    @contextmanager
+    def projected(
+        self,
+        para: Any,
+        offsets: dict[int, tuple[int, int]],
+        bb: dict[str, Any],
+        transferred: set[int],
+    ) -> Iterator[tuple[Any, dict[int, tuple[int, int]]]]:
+        """Keep original owners intact unless the new formula is accepted."""
+        if not self.moves:
+            yield para, offsets
+            return
+        candidate = copy(para)
+        candidate.pdf_paragraph_composition = list(para.pdf_paragraph_composition)
+        mapped = dict(offsets)
+        _rewrite_source(candidate, mapped, self.moves, bb=bb, text_of=self.text_of)
+        yield candidate, mapped
+        para.unicode = candidate.unicode
+        para.pdf_paragraph_composition = candidate.pdf_paragraph_composition
+        transferred.update(id(mark) for _, mark, _ in self.moves)
+
+
+def plan_math_marks(
     page: Any,
     offsets: dict[int, dict[int, tuple[int, int]]],
     *,
-    bb: dict[str, Any],
     excluded: set[int] | None = None,
     encoded_accents: dict[int, dict[int, str]] | None = None,
-) -> dict[int, list[Attachment]]:
-    """Repair new horizontal source projections, never restored session snapshots.
+    fallback_fonts: dict[int, set[str]],
+) -> dict[int, MarkRepair]:
+    """Find repairs without changing either the paragraph or the page's glyphs.
 
     Native styles have already been grouped; offsets still identify the original
     reading order. Paragraph indices, glyph positions and draw identities stay
     unchanged. Directory rows and existing complete formulas are not rewritten.
     """
-    names = {font.font_id: font.name or "" for font in page.pdf_font}
+    math_glyphs: set[int] = set()
     text_of = _mark_text(page, encoded_accents)
     owners: dict[int, tuple[int, Any]] = {}
     peers: dict[int, list[Any]] = {}
@@ -426,13 +457,22 @@ def attach_math_marks(
             or getattr(para, "vertical", False)
         ):
             continue
-        chars = _source_characters(para, offsets[index])
+        chars = [
+            row
+            for row in _source_characters(para, offsets[index])
+            if paints_text(row[3])
+        ]
         opposed.update(_opposed_script_bases(para, chars, text_of))
         peers[index] = [char for _, _, _, char in chars]
         movable: dict[int, bool] = {}
         for ci, _, _, char in chars:
             comp = para.pdf_paragraph_composition[ci]
             owners[id(char)] = (index, comp)
+            scope = getattr(char, "xobj_id", 0)
+            if getattr(
+                comp, "pdf_formula", None
+            ) is not None or char.pdf_style.font_id in fallback_fonts.get(scope, ()):
+                math_glyphs.add(id(char))
             text = text_of(char)
             if (
                 not getattr(char, "vertical", False)
@@ -445,7 +485,7 @@ def attach_math_marks(
             if movable[ci] or (text in _ACCENTS and _isolated_in_formula(char, comp)):
                 add_mark(index, char, text)
     for char in page.pdf_character or []:
-        if id(char) not in all_owned:
+        if id(char) not in all_owned and paints_text(char):
             add_mark(None, char, text_of(char))
 
     contexts: dict[int | None, int] = {}
@@ -480,12 +520,12 @@ def attach_math_marks(
                 index == other_index
                 and slot.startswith("right-")
                 and other_slot == slot.replace("right-", "left-")
-                and _math_base(anchor, peers[index], names)
+                and _math_base(anchor, peers[index], math_glyphs)
                 and (
-                    _math_base(other, peers[index], names)
+                    _math_base(other, peers[index], math_glyphs)
                     or (
                         other.pdf_style.font_id == anchor.pdf_style.font_id
-                        and _math_base(other, peers[index], names, accent=True)
+                        and _math_base(other, peers[index], math_glyphs, accent=True)
                     )
                 )
             ):
@@ -513,18 +553,22 @@ def attach_math_marks(
         )
         # Either a unique accent or an opposed exponent can confirm an isolated
         # ordinary-font base without needing a second baseline math glyph.
-        if not _math_base(base, base_peers, names, accent=accent or existing_pair):
+        if not _math_base(
+            base, base_peers, math_glyphs, accent=accent or existing_pair
+        ):
             continue
         _, composition = owners[id(base)]
         formula = getattr(composition, "pdf_formula", None)
         if formula and (
-            getattr(formula, "pdf_curve", None) or getattr(formula, "pdf_form", None)
+            owners.get(id(mark), (None, None))[1] is composition
+            or getattr(formula, "pdf_curve", None)
+            or getattr(formula, "pdf_form", None)
         ):
             continue
         if existing_pair:
             in_place.add(id(mark))
         elif slot != "accent" and not _has_continuation(
-            base, slot, peers[index], names
+            base, slot, peers[index], math_glyphs
         ):
             continue
         proposed.append((index, base, mark, slot))
@@ -543,20 +587,12 @@ def attach_math_marks(
             and id(mark) not in base_ids
         ):
             by_paragraph[index].append((base, mark, slot))
-    transferred = set()
-    for index, pairs in by_paragraph.items():
-        # Opposed scripts already span the base and exponent in reading order.
-        # Keep that interval for protection instead of inserting the subscript anew.
-        moves = [pair for pair in pairs if id(pair[1]) not in in_place]
-        if moves:
-            _rewrite_source(
-                page.pdf_paragraph[index], offsets[index], moves, bb=bb, text_of=text_of
-            )
-            transferred.update(id(mark) for _, mark, _ in moves)
-    page.pdf_character = [
-        char for char in page.pdf_character or [] if id(char) not in transferred
-    ]
     return {
-        index: [(base, mark) for base, mark, _ in pairs]
+        index: MarkRepair(
+            [(base, mark) for base, mark, _ in pairs],
+            # Opposed scripts already occupy the correct reading-order interval.
+            [pair for pair in pairs if id(pair[1]) not in in_place],
+            text_of,
+        )
         for index, pairs in by_paragraph.items()
     }

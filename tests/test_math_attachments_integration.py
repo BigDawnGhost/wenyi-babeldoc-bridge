@@ -16,9 +16,115 @@ from unittest.mock import patch
     "Set WENYI_BABELDOC_INTEGRATION=1 to run real BabelDOC",
 )
 class MathAttachmentIntegrationTests(unittest.TestCase):
-    def test_stacked_fraction_keeps_its_mask_after_translated_fillback_and_restore(
-        self,
-    ):
+    def test_transferred_page_script_has_one_owner_after_cold_fillback(self):
+        import pymupdf
+        from babeldoc.format.pdf.document_il.il_version_1 import Box, PageLayout
+
+        from wenyi_babeldoc_bridge import pipeline
+        from wenyi_babeldoc_bridge.probe_extract import create_session
+
+        class BaselineLayout:
+            def __init__(self, cfg):
+                pass
+
+            def process(self, docs, pdf):
+                [page] = docs.page
+                two = next(c for c in page.pdf_character if c.char_unicode == "2")
+                # The marker starts above the detection: it belongs to the
+                # page, not to *any* original paragraph composition.
+                page.page_layout = [
+                    PageLayout(
+                        id=1,
+                        box=Box(40, 665, 500, two.visual_bbox.box.y - 0.02),
+                        class_name="plain text",
+                    )
+                ]
+                return docs
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "loose.pdf"
+            with pymupdf.open() as pdf:
+                page = pdf.new_page(width=612, height=792)
+                x = 70.0
+                for text, font in (("Consider ", "tiro"), ("k", "tiit")):
+                    page.insert_text((x, 100), text, fontname=font, fontsize=12)
+                    x += pymupdf.get_text_length(text, fontname=font, fontsize=12)
+                page.insert_text((x + 0.3, 94), "2", fontname="tiro", fontsize=7.2)
+                page.insert_text(
+                    (x + 5, 100), "=m and proceed.", fontname="tiro", fontsize=12
+                )
+                pdf.save(path)
+            bb = pipeline.require_babeldoc()
+            bb["LayoutParser"] = BaselineLayout
+            with patch.object(pipeline, "require_babeldoc", return_value=bb):
+                session = create_session(path, None, Path(directory) / "session")
+            session, docs = pipeline.restore_session_with_docs(
+                session_id=session.session_id, out_dir=session.out_dir
+            )
+            [unit] = session.paragraphs.paragraphs
+            [obj] = [item for item in unit.annotations if item.get("protected")]
+            self.assertIn("k2", obj["object_source"])
+            text = "我们改用这个表达式。"
+            ann = {
+                unit.id: dict(
+                    target_digest=hashlib.sha256(text.encode()).hexdigest(),
+                    placements=[
+                        dict(
+                            id=obj["id"],
+                            mode="point",
+                            target_start=6,
+                            target_end=6,
+                            status="aligned",
+                        )
+                    ],
+                )
+            }
+            for pristine in (docs, None):
+                out = pipeline.fillback_session(
+                    session, {unit.id: text}, ann, _pristine_docs=pristine
+                )
+                with pymupdf.open(out) as pdf:
+                    positions = [
+                        c[2]
+                        for span in pdf[0].get_texttrace()
+                        for c in span["chars"]
+                        if c[0] == ord("2")
+                    ]
+                    self.assertEqual(len(positions), 1, positions)
+                    self.assertNotAlmostEqual(positions[0][0], x + 0.3, places=1)
+
+            # If protection cannot commit the transfer, both original owners
+            # must survive: the page still paints the marker, exactly once.
+            with (
+                patch.object(pipeline, "require_babeldoc", return_value=bb),
+                patch.object(
+                    pipeline,
+                    "prepare_protected_annotations",
+                    side_effect=ValueError("ambiguous"),
+                ),
+                self.assertLogs("wenyi_babeldoc_bridge.pipeline", level="WARNING"),
+            ):
+                skipped = create_session(path, None, Path(directory) / "ambiguous")
+            self.assertFalse(skipped.paragraphs.paragraphs)
+            restored = pipeline.restore_session(
+                session_id=skipped.session_id, out_dir=skipped.out_dir
+            )
+            with pymupdf.open(pipeline.fillback_session(restored, {})) as pdf:
+                [position] = [
+                    c[2]
+                    for span in pdf[0].get_texttrace()
+                    for c in span["chars"]
+                    if c[0] == ord("2")
+                ]
+                self.assertAlmostEqual(position[0], x + 0.3, places=2)
+
+    def test_stacked_fraction_keeps_its_original_bar_after_fillback_and_restore(self):
+        for kind in ("stencil", "stroke"):
+            for native_owner in (True, False):
+                with self.subTest(kind=kind, native_owner=native_owner):
+                    self._assert_fraction_roundtrip(kind, native_owner)
+
+    def _assert_fraction_roundtrip(self, kind, native_owner):
         import pymupdf
         from babeldoc.format.pdf.document_il.il_version_1 import Box, PageLayout
         from fastapi.testclient import TestClient
@@ -36,6 +142,14 @@ class MathAttachmentIntegrationTests(unittest.TestCase):
                         id=1, box=Box(50, 675, 450, 714), class_name="plain text"
                     )
                 ]
+                if native_owner:
+                    docs.page[0].page_layout.append(
+                        PageLayout(
+                            id=2,
+                            box=Box(x - 0.4, 681, x + 4.5, 708),
+                            class_name="formula",
+                        )
+                    )
                 return docs
 
         with pymupdf.open() as original:
@@ -44,12 +158,14 @@ class MathAttachmentIntegrationTests(unittest.TestCase):
             x = 64 + pymupdf.get_text_length(prefix, fontname="tiro", fontsize=12)
             page.insert_text((64, 100), prefix, fontname="tiro", fontsize=12)
             page.insert_text((x, 96), "d", fontname="tiit", fontsize=8)
-            # Paint a one-pixel image mask exactly between the two text draws.
+            # Both representations paint the bar between the two text draws.
             stream = original.get_new_xref()
             original.update_object(stream, "<<>>")
             original.update_stream(
                 stream,
-                f"q 4 0 0 -.4 {x} 694.6 cm BI /IM true /W 1 /H 1 /BPC 1 ID ".encode()
+                f"q .3 w {x} 694.4 m {x + 4} 694.4 l S Q".encode()
+                if kind == "stroke"
+                else f"q 4 0 0 -.4 {x} 694.6 cm BI /IM true /W 1 /H 1 /BPC 1 ID ".encode()
                 + b"\0\nEI Q",
             )
             contents = [*page.get_contents(), stream]
@@ -66,6 +182,18 @@ class MathAttachmentIntegrationTests(unittest.TestCase):
 
         native = require_babeldoc()
         native["LayoutParser"] = FixedLayout
+        stages = native["StylesAndFormulas"]
+        check_count = self.assertEqual
+
+        class ObserveOwnership(stages):
+            def process(self, docs):
+                super().process(docs)
+                [pg] = docs.page
+                check_count(
+                    len(pg.pdf_curve) + len(pg.pdf_form), 0 if native_owner else 1
+                )
+
+        native["StylesAndFormulas"] = ObserveOwnership
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(server, "_BASE", Path(directory)),
@@ -109,8 +237,12 @@ class MathAttachmentIntegrationTests(unittest.TestCase):
                 response = client.post("/fillback", json=filled)
                 self.assertEqual(response.status_code, 200, response.text[:200])
                 with pymupdf.open(stream=response.content, filetype="pdf") as pdf:
-                    [rule] = pdf[0].get_image_info()
-                    rule_box = pymupdf.Rect(rule["bbox"])
+                    if kind == "stroke":
+                        [stroke] = pdf[0].get_drawings()
+                        rule_box = stroke["rect"]
+                    else:
+                        [rule] = pdf[0].get_image_info()
+                        rule_box = pymupdf.Rect(rule["bbox"])
                     origins = {
                         chr(c[0]): c[2]
                         for span in pdf[0].get_texttrace()

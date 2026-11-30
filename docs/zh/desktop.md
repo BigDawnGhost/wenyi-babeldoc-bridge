@@ -10,7 +10,7 @@ Windows x64、Linux x64、macOS Apple Silicon 和 Intel 分别构建运行环境
 ## 构建环境与验证
 
 **Desktop plugin** 工作流使用 Python 3.12 和 `desktop-constraints.txt`，
-固定 BabelDOC 0.7.1 及兼容依赖接口。共享包约束 `pymupdf>=1.26.7,<2` 同样适用于 Desktop。
+固定 BabelDOC 0.8.1 及兼容依赖接口。共享包约束 `pymupdf>=1.26.7,<2` 同样适用于 Desktop。
 普通 HTTP 服务与 Desktop 使用同一个 bridge PyO3 扩展调用上游 Rust 流程；
 源码构建需要 Rust/Cargo，用户安装冻结插件不需要。
 

@@ -19,6 +19,104 @@ from unittest.mock import patch
     "Set WENYI_BABELDOC_INTEGRATION=1 to run real BabelDOC (may download assets)",
 )
 class BabelDOCIntegrationTests(unittest.TestCase):
+    def test_body_font_named_glosamath_remains_editable_after_restore(self):
+        from io import BytesIO
+
+        import pymupdf
+        from fastapi.testclient import TestClient
+        from fontTools import subset
+        from fontTools.ttLib import TTFont
+
+        from wenyi_babeldoc_bridge import server
+
+        text = "Ordinary prose for translation."
+        # Rename the bundled font, not a font from a developer's machine.
+        with TTFont(BytesIO(pymupdf.Font("cjk").buffer)) as font:
+            glyphs = subset.Subsetter()
+            glyphs.populate(text=text)
+            glyphs.subset(font)
+            for key in (1, 4, 6):
+                cast(Any, font["name"]).setName("GlosaMath", key, 3, 1, 0x409)
+            stream = BytesIO()
+            font.save(stream)
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((66, 100), "Omitted.")
+            page = pdf.new_page()
+            page.insert_font(fontname="Body", fontbuffer=stream.getvalue())
+            page.insert_text((66, 100), text, fontname="Body", fontsize=14)
+            data = pdf.tobytes()
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(server, "_BASE", Path(temp)),
+            patch.object(server, "_SESSIONS", {}),
+            TestClient(server.app) as client,
+        ):
+            reply = client.post(
+                "/extract", files={"file": ("font.pdf", data)}, data={"pages": "2"}
+            )
+            self.assertEqual(reply.status_code, 200, reply.text)
+            session = reply.json()
+            [unit] = session["paragraphs"]["paragraphs"]
+            self.assertEqual(
+                (unit["id"], unit["source"], unit["annotations"]), ("1:0", text, [])
+            )
+            server._SESSIONS.clear()
+            target = "这是可翻译的正文。"
+            out = client.post(
+                "/fillback",
+                json={
+                    "session_id": session["session_id"],
+                    "translations": {unit["id"]: target},
+                },
+            )
+            self.assertEqual(out.status_code, 200, out.text[:200])
+            with pymupdf.open(stream=out.content, filetype="pdf") as rendered:
+                self.assertEqual(len(rendered), 1)
+                self.assertIn(target, rendered[0].get_text())
+            self.assertEqual(
+                client.delete(f"/session/{session['session_id']}").status_code, 200
+            )
+
+    def test_unfittable_translation_is_rejected_and_shorter_retry_succeeds(self):
+        import pymupdf
+        from fastapi.testclient import TestClient
+
+        from wenyi_babeldoc_bridge import server
+
+        with pymupdf.open() as pdf:
+            page = pdf.new_page(width=160, height=100)
+            page.insert_text((20, 50), "Small caption.")
+            source = pdf.tobytes()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(server, "_BASE", Path(directory)),
+            patch.object(server, "_SESSIONS", {}),
+            TestClient(server.app) as client,
+        ):
+            extracted = client.post("/extract", files={"file": ("caption.pdf", source)})
+            self.assertEqual(extracted.status_code, 200, extracted.text)
+            session = extracted.json()
+            [unit] = session["paragraphs"]["paragraphs"]
+
+            def render(text):
+                return client.post(
+                    "/fillback",
+                    json={
+                        "session_id": session["session_id"],
+                        "translations": {unit["id"]: text},
+                    },
+                )
+
+            # Upstream preserves source text on no-fit. Do not deliver that
+            # output as if the requested translation was actually typeset.
+            rejected = render("Overlong caption. " * 600)
+            self.assertEqual(rejected.status_code, 400)
+            self.assertIn("could not typeset translation on page 1", rejected.text)
+            retry = render("Short target.")
+            self.assertEqual(retry.status_code, 200, retry.text[:200])
+            with pymupdf.open(stream=retry.content, filetype="pdf") as result:
+                self.assertIn("Short target.", result[0].get_text())
+
     def test_unmappable_paragraphs_keep_original_glyphs_links_and_recovery(self):
         import pymupdf
         from babeldoc.format.pdf.document_il.il_version_1 import Box, PageLayout
@@ -501,6 +599,35 @@ class BabelDOCIntegrationTests(unittest.TestCase):
                         )
                         positions.append(chars)
                     self.assertEqual(positions[0], positions[1])
+                # v3 on the *same* pinned engine stored bridge-built groups
+                # with y_offset=0 and anchored only the pristine fillback copy.
+                # A new session freezes the authoritative offset instead.
+                directory_path = Path(directory) / payload["session_id"]
+                manifest_path = directory_path / "session.json"
+                manifest = json.loads(manifest_path.read_text())
+                self.assertEqual(manifest["schema"], "wenyi-babeldoc-session/v4")
+                checkpoint = directory_path / manifest["files"]["il_snapshot"]
+                graph = json.loads(gzip.decompress(checkpoint.read_bytes()))
+                page = graph["artifact"]["Styles"]["pages"][0]
+                ref = page["paragraphs"][unit["index"]]["content"][
+                    item["composition_index"]
+                ]["Formula"]["id"]
+                self.assertNotEqual(page["formulas"][ref]["y_offset"], 0)
+                page["formulas"][ref]["y_offset"] = 0.0
+                v3 = gzip.compress(json.dumps(graph).encode())
+                checkpoint.write_bytes(v3)
+                manifest["schema"] = "wenyi-babeldoc-session/v3"
+                manifest["sha256"]["il_snapshot"] = hashlib.sha256(v3).hexdigest()
+                manifest_path.write_text(json.dumps(manifest))
+                server._SESSIONS.clear()
+                legacy = client.post("/fillback", json=body)
+                self.assertEqual(legacy.status_code, 200, legacy.text[:200])
+                with (
+                    pymupdf.open(stream=legacy.content, filetype="pdf") as old,
+                    pymupdf.open(stream=filled.content, filetype="pdf") as new,
+                ):
+                    self.assertEqual(old[0].get_texttrace(), new[0].get_texttrace())
+                self.assertEqual(checkpoint.read_bytes(), v3)
                 deleted = client.delete(f"/session/{payload['session_id']}")
                 self.assertEqual(deleted.status_code, 200)
                 self.assertFalse((Path(directory) / payload["session_id"]).exists())

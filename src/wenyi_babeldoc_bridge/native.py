@@ -1,59 +1,28 @@
 """Python policy adapters over the pinned, bridge-owned Rust stage boundary.
 
 The Python IL is a mutable projection for annotations/TOC policies, not a parser
-or writer. Graph aliases and lazy graphics history travel with that projection.
-Only the native document and its original parser page map form a checkpoint.
+or writer. Only the native typed document and its pools form a checkpoint.
 """
 
 from __future__ import annotations
 
-import dataclasses
 import json
-from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, TypeVar, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Any
 
 from .preservation.layout import prepare_layout_repair
 
 if TYPE_CHECKING:
     from babeldoc.format.pdf.document_il import il_version_1 as il
 
-T = TypeVar("T")
-
-
-@lru_cache
-def _fields(cls: type) -> tuple:
-    result = []
-    for field in dataclasses.fields(cls):
-        annotation = field.type
-        many = get_origin(annotation) is list
-        choices = get_args(annotation) or (annotation,)
-        child = next(
-            (choice for choice in choices if dataclasses.is_dataclass(choice)), None
-        )
-        result.append((field.name, many, child))
-    return tuple(result)
-
-
-def _glyph_key(char: Any) -> tuple | None:
-    """Use parser draw identity, never text matching, across native regrouping."""
-    if char.render_order is None or not (char.char_unicode or "").strip():
-        return None
-    return (
-        char.xobj_id,
-        char.render_order,
-        char.sub_render_order,
-        char.pdf_character_id,
-    )
-
 
 class Document:
     def __init__(self, native: Any):
         self.native = native
         self.document: il.Document | None = None
-        self._artifact: dict = {}
+        self._pages: dict = {}
         self.refresh()
 
     @property
@@ -64,105 +33,33 @@ class Document:
     def refresh(self) -> None:
         from babeldoc.format.pdf.document_il import il_version_1 as il
 
-        artifact = json.loads(self.native.artifact())
-        aliases = {
-            path: paths[0]
-            for groups in artifact["shared_alias_paths"].values()
-            for paths in groups
-            for path in paths
+        from .ir_projection import PageProjection, project_fonts, stroke_measurement
+
+        [(self._stage, self._ir)] = json.loads(self.native.artifact()).items()
+        fonts = project_fonts(self._ir["fonts"])
+        measure_stroke = stroke_measurement(self._ir)
+        self._pages = {
+            p["page_number"]: PageProjection(
+                p, fonts, measure_stroke, self._pages.get(p["page_number"])
+            )
+            for p in self._ir["pages"]
         }
-        loaded = {}
-        old_paragraphs = {}
-        old_glyphs = {}
-        if self.document is not None:
-            from wenyi_babeldoc_bridge.annotations import _characters
+        self.document = il.Document(
+            page=[p.page for p in self._pages.values()],
+            total_pages=len(self._ir["page_objects"]),
+        )
 
-            for page in self.page:
-                for index, para in enumerate(page.pdf_paragraph):
-                    old_paragraphs[(page.page_number, index)] = para
-                    for comp in para.pdf_paragraph_composition:
-                        for char in _characters(comp):
-                            key = _glyph_key(char)
-                            if key is not None:
-                                old_glyphs[(page.page_number, key)] = char
+    def record_translation(self, number: int, original, replacements) -> None:
+        self._pages[number].record_translation(original, replacements)
 
-        def decode(
-            cls: type[T], value: Any, path: str, page_number=None, paragraph_index=None
-        ) -> T:
-            key = aliases.get(path, path)
-            if key in loaded:
-                return cast(T, loaded[key])
-            if cls is il.Page:
-                page_number = value["page_number"]
-            obj = None
-            if cls is il.PdfParagraph:
-                obj = old_paragraphs.get((page_number, paragraph_index))
-            elif cls is il.PdfCharacter:
-                draw_key = (
-                    value["xobj_id"],
-                    value["render_order"],
-                    value["sub_render_order"],
-                    value["pdf_character_id"],
-                )
-                obj = old_glyphs.get((page_number, draw_key))
-            if obj is None:
-                obj = cls()
-            loaded[key] = obj
-            for name, many, child in _fields(cls):
-                item = value[name]
-                if child and item is not None:
-                    if many:
-                        item = [
-                            decode(
-                                child,
-                                row,
-                                f"{path}.{name}[{index}]",
-                                page_number,
-                                index,
-                            )
-                            for index, row in enumerate(item)
-                        ]
-                    else:
-                        item = decode(child, item, f"{path}.{name}", page_number)
-                setattr(obj, name, item)
-            return cast(T, obj)
-
-        self.document = decode(il.Document, artifact["document"], "$")
-        self._artifact = artifact
-
-    def sync(self) -> None:
-        """Import a policy-edited projection without dropping scalar carriers."""
-        groups = defaultdict(lambda: defaultdict(list))
-
-        def encode(obj, path):
-            kind = type(obj).__name__
-            groups[kind][id(obj)].append(path)
-            result = {}
-            for name, many, child in _fields(type(obj)):
-                value = getattr(obj, name)
-                if child and value is not None:
-                    if many:
-                        value = [
-                            encode(row, f"{path}.{name}[{index}]")
-                            for index, row in enumerate(value)
-                        ]
-                    else:
-                        value = encode(value, f"{path}.{name}")
-                result[name] = value
-            return result
-
-        document = encode(self.document, "$")
-        aliases = {
-            kind: sorted(sorted(paths) for paths in objects.values())
-            for kind, objects in groups.items()
-        }
+    def sync(self, *, translating: bool = False, debug: bool = False) -> None:
+        pages = [
+            p.encode(self._stage, translating, debug) for p in self._pages.values()
+        ]
+        stage = "Translation" if translating else self._stage
         self.native.replace_artifact(
             json.dumps(
-                {
-                    **self._artifact,
-                    "document": document,
-                    "shared_alias_paths": aliases,
-                },
+                {stage: {**self._ir, "pages": pages}},
                 ensure_ascii=False,
                 allow_nan=False,
             )
@@ -304,8 +201,8 @@ class Typesetting:
         self.config = config
 
     def typesetting_document(self, docs, *, _refresh=True):
-        docs.sync()
         cfg = self.config
+        docs.sync(translating=True, debug=cfg.debug)
         docs.native.typeset(
             font_config(cfg.lang_out, cfg.primary_font_family), cfg.lang_out
         )
@@ -336,6 +233,7 @@ class PDFCreater:
             str(self.source),
             str(raw),
             font_config(config.lang_out, config.primary_font_family),
+            config.debug,
         )
         with pymupdf.open(raw) as pdf:
             for xref, boxes in self.mediabox.items():

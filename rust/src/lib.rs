@@ -8,8 +8,8 @@ mod policy;
 mod snapshot;
 
 use babeldoc_font_core::{FontFace, FontFamily, FontMapper, PrimaryFontFamily, SourceFontStyle};
-use babeldoc_ir_core::{self as ir, ReadOnlyView, WriterView};
-use babeldoc_p2_stages::stages::{
+use babeldoc_ir as ir;
+use babeldoc_pipeline_stages::stages::{
     layout_parser::{self, Coordinate, ModelBox, PageResult},
     paragraph_finder,
     paragraph_finder_inputs::{ParagraphFinderConfig, ParagraphFinderInputs, RandomDebugIdSource},
@@ -17,19 +17,20 @@ use babeldoc_p2_stages::stages::{
     styles_and_formulas_config::StylesAndFormulasConfig,
     typesetting::Typesetting,
 };
-use babeldoc_p2_stages::{NoopCancellation, NoopProgress, StageContext};
+use babeldoc_pipeline_stages::{NoopCancellation, NoopProgress, StageContext};
 use babeldoc_writer_core as writer;
 use pyo3::{exceptions::PyRuntimeError, prelude::*};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use snapshot::Decode;
 use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
     sync::Arc,
 };
 
-const REVISION: &str = "d922e2b0c5a353bde8731921eb442c07ae75849d";
-const SCHEMA: &str = "wenyi-babeldoc-native/v1";
+const REVISION: &str = "082cfd5b71eb6372a303dc692102314b7d9f5d43";
+const SCHEMA: &str = "wenyi-babeldoc-native/v2";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn error(error: impl std::fmt::Display) -> PyErr {
     PyRuntimeError::new_err(error.to_string())
@@ -129,17 +130,42 @@ impl FontAssets {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Snapshot {
+struct Snapshot<A> {
     schema: String,
     revision: String,
-    artifact: Value,
-    page_objects: Vec<(u32, u16)>,
+    artifact: A,
+}
+
+#[derive(Serialize)]
+enum Stage {
+    Layout(ir::LayoutParserIrDocument),
+    Paragraphs(ir::ParagraphFinderIrDocument),
+    Styles(ir::StylesAndFormulasIrDocument),
+    Translation(ir::TranslationIrDocument),
+    Writer(ir::WriterIrDocument),
+}
+
+impl Stage {
+    fn read(value: Value, checkpoint: bool) -> Result<Self> {
+        let map = value
+            .as_object()
+            .filter(|m| m.len() == 1)
+            .ok_or("invalid IR stage")?;
+        let (stage, data) = map.iter().next().unwrap();
+        snapshot::validate(data)?;
+        Ok(match stage.as_str() {
+            "Layout" => Self::Layout(Decode::decode(data)?),
+            "Styles" => Self::Styles(Decode::decode(data)?),
+            "Translation" if !checkpoint => Self::Translation(Decode::decode(data)?),
+            "Writer" if !checkpoint => Self::Writer(Decode::decode(data)?),
+            _ => return Err(format!("unsupported IR stage: {stage}").into()),
+        })
+    }
 }
 
 #[pyclass(module = "wenyi_babeldoc_bridge._native")]
 struct Document {
-    document: ir::Document,
-    page_objects: Vec<(u32, u16)>,
+    stage: Option<Stage>,
 }
 
 #[derive(Deserialize)]
@@ -171,8 +197,7 @@ impl Document {
             )
             .map_err(error)?;
             Ok(Self {
-                document: parsed.document,
-                page_objects: parsed.page_objects,
+                stage: Some(Stage::Layout(layout_parser::from_parser(parsed.document))),
             })
         })
     }
@@ -192,13 +217,18 @@ impl Document {
     }
     fn artifact(&self, py: Python<'_>) -> PyResult<String> {
         py.detach(|| {
-            serde_json::to_string(&self.document.artifact().map_err(error)?).map_err(error)
+            serde_json::to_string(
+                self.stage
+                    .as_ref()
+                    .ok_or_else(|| error("IR already consumed"))?,
+            )
+            .map_err(error)
         })
     }
     fn replace_artifact(&mut self, py: Python<'_>, json: String) -> PyResult<()> {
         py.detach(|| {
             let artifact = serde_json::from_str(&json).map_err(error)?;
-            self.document = snapshot::restore(&artifact, false).map_err(error)?;
+            self.stage = Some(Stage::read(artifact, false).map_err(error)?);
             Ok(())
         })
     }
@@ -210,19 +240,14 @@ impl Document {
                 // Match the first model result for each selected page, as before.
                 by_number.entry(page.page_number).or_insert(page);
             }
-            let numbers = {
-                let view = self.document.read();
-                view.document()
-                    .page_iter(&view)
-                    .map_err(error)?
-                    .map(|page| {
-                        page?
-                            .page_number(&view)?
-                            .ok_or(ir::AccessError::UnknownSlot)
-                    })
-                    .collect::<std::result::Result<Vec<_>, _>>()
-                    .map_err(error)?
+            let Some(Stage::Layout(document)) = &mut self.stage else {
+                return Err(error("expected layout IR"));
             };
+            let numbers: Vec<_> = document
+                .pages()
+                .iter()
+                .map(|p| i64::from(p.page_number().0))
+                .collect();
             for (index, number) in numbers.iter().enumerate() {
                 let page = by_number
                     .get(number)
@@ -245,7 +270,7 @@ impl Document {
                     });
                 }
                 layout_parser::apply_model(
-                    &mut self.document,
+                    document,
                     &PageResult {
                         index: Some(index),
                         mediabox: Some(page.mediabox),
@@ -254,7 +279,7 @@ impl Document {
                 )
                 .map_err(error)?;
             }
-            layout_parser::fallback(&mut self.document, debug, &NoopProgress).map_err(error)
+            layout_parser::fallback_in_place(document, debug, &NoopProgress).map_err(error)
         })
     }
     fn paragraphs(
@@ -267,32 +292,44 @@ impl Document {
     ) -> PyResult<()> {
         let fonts = Arc::clone(&fonts.fonts);
         py.detach(|| {
-            paragraph_finder::process_with(
-                &mut ParagraphFinderInputs {
-                    config: &ParagraphFinderConfig {
-                        debug,
-                        split_short_lines,
-                        short_line_split_factor,
-                        ..Default::default()
+            let Some(Stage::Layout(document)) = self.stage.take() else {
+                return Err(error("expected layout IR"));
+            };
+            self.stage = Some(Stage::Paragraphs(
+                paragraph_finder::process_with(
+                    &mut ParagraphFinderInputs {
+                        config: &ParagraphFinderConfig {
+                            debug,
+                            split_short_lines,
+                            short_line_split_factor,
+                            ..Default::default()
+                        },
+                        font_mapper: &fonts.mapper,
+                        debug_ids: &mut RandomDebugIdSource,
                     },
-                    font_mapper: &fonts.mapper,
-                    debug_ids: &mut RandomDebugIdSource,
-                },
-                &mut self.document,
-                &mut StageContext::new(&NoopCancellation, &NoopProgress),
-            )
-            .map_err(error)
+                    document,
+                    &mut StageContext::new(&NoopCancellation, &NoopProgress),
+                )
+                .map_err(error)?,
+            ));
+            Ok(())
         })
     }
     fn styles(&mut self, py: Python<'_>, fonts: PyRef<'_, FontAssets>) -> PyResult<()> {
         let fonts = Arc::clone(&fonts.fonts);
         py.detach(|| {
-            styles_and_formulas::process(
-                &StylesAndFormulasConfig::new((*fonts.mapper).clone()),
-                &mut self.document,
-                &mut StageContext::new(&NoopCancellation, &NoopProgress),
-            )
-            .map_err(error)
+            let Some(Stage::Paragraphs(document)) = self.stage.take() else {
+                return Err(error("expected paragraph IR"));
+            };
+            self.stage = Some(Stage::Styles(
+                styles_and_formulas::process(
+                    &StylesAndFormulasConfig::new((*fonts.mapper).clone()),
+                    document,
+                    &mut StageContext::new(&NoopCancellation, &NoopProgress),
+                )
+                .map_err(error)?,
+            ));
+            Ok(())
         })
     }
     fn typeset(
@@ -304,12 +341,29 @@ impl Document {
         let fonts = Arc::clone(&fonts.fonts);
         py.detach(|| {
             let styles = fonts.source_styles().map_err(error)?;
-            Typesetting::new(&language, Arc::clone(&fonts.mapper), true, styles)
-                .process(
-                    &mut self.document,
+            let Some(Stage::Translation(document)) = self.stage.take() else {
+                return Err(error("expected translation IR"));
+            };
+            let rendered = Typesetting::new(&language, Arc::clone(&fonts.mapper), true, styles)
+                .process_from_translation(
+                    document,
                     &mut StageContext::new(&NoopCancellation, &NoopProgress),
                 )
-                .map_err(error)
+                .map_err(error)?;
+            for page in rendered.pages() {
+                for para in page.paragraphs() {
+                    if matches!(para.translation_outcome(), ir::ParagraphTranslationOutcome::Translated { .. })
+                        && !matches!(para.typesetting_outcome(), ir::ParagraphTypesettingOutcome::Fitted { .. })
+                    {
+                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                            "BabelDOC could not typeset translation on page {} (paragraph {}): {:?}; shorten the translation or check its font",
+                            page.page_number().0 + 1, para.id().0, para.typesetting_outcome()
+                        )));
+                    }
+                }
+            }
+            self.stage = Some(Stage::Writer(into_writer(rendered)));
+            Ok(())
         })
     }
     fn write(
@@ -318,52 +372,44 @@ impl Document {
         source: String,
         output: String,
         fonts: PyRef<'_, FontAssets>,
+        debug: bool,
     ) -> PyResult<()> {
         let fonts = Arc::clone(&fonts.fonts);
-        py.detach(|| self.write_pdf(&source, &output, &fonts).map_err(error))
+        py.detach(|| {
+            self.write_pdf(&source, &output, &fonts, debug)
+                .map_err(error)
+        })
     }
 }
 
 impl Document {
-    fn snapshot_data(&self) -> PyResult<Snapshot> {
+    fn snapshot_data(&self) -> PyResult<Snapshot<&Stage>> {
         Ok(Snapshot {
             schema: SCHEMA.into(),
             revision: REVISION.into(),
-            artifact: self.document.artifact().map_err(error)?,
-            page_objects: self.page_objects.clone(),
+            artifact: self
+                .stage
+                .as_ref()
+                .ok_or_else(|| error("IR already consumed"))?,
         })
     }
 
-    fn from_snapshot(snapshot: Snapshot) -> PyResult<Self> {
+    fn from_snapshot(snapshot: Snapshot<Value>) -> PyResult<Self> {
         if snapshot.schema != SCHEMA || snapshot.revision != REVISION {
             return Err(error(
                 "native snapshot version mismatch; extract the PDF again",
             ));
         }
-        let document = snapshot::restore(&snapshot.artifact, true).map_err(error)?;
-        if snapshot.page_objects.is_empty() {
-            return Err(error("native snapshot is missing the parser page map"));
-        }
-        let view = document.read();
-        for page in view.document().page_iter(&view).map_err(error)? {
-            let number = page
-                .map_err(error)?
-                .page_number(&view)
-                .map_err(error)?
-                .ok_or_else(|| error("missing page number"))?;
-            if number < 0 || number as usize >= snapshot.page_objects.len() {
-                return Err(error("native snapshot has an invalid page identity"));
-            }
-        }
         Ok(Self {
-            document,
-            page_objects: snapshot.page_objects,
+            stage: Some(Stage::read(snapshot.artifact, true).map_err(error)?),
         })
     }
 
-    fn write_pdf(&mut self, source: &str, output: &str, fonts: &Fonts) -> Result<()> {
+    fn write_pdf(&mut self, source: &str, output: &str, fonts: &Fonts, debug: bool) -> Result<()> {
         let mut pdf = writer::PdfDocument::load(source)?;
-        let page_objects = writer::PageObjectMap::new(self.page_objects.clone());
+        let Some(Stage::Writer(doc)) = &mut self.stage else {
+            return Err("expected writer IR".into());
+        };
         let metadata: BTreeMap<_, _> = fonts
             .config
             .assets
@@ -395,29 +441,120 @@ impl Document {
             face: &fonts.faces[base],
             metadata: &metadata[base],
         });
-        let used = writer::used_font_ids(&self.document.view::<WriterView>())?;
-        writer::add_fonts_with_used_ids_from_page_objects(
+        let mut used = writer::used_font_ids(doc);
+        if debug {
+            used.extend(writer::debug_used_font_ids(doc));
+        }
+        let installed = writer::add_fonts_with_used_ids_and_debug(
             &mut pdf,
-            &mut self.document.view::<WriterView>(),
+            doc,
             &assets,
             &used,
-            &page_objects,
+            debug,
             |_| Ok(()),
         )?;
-        let view = self.document.view::<ReadOnlyView>();
-        for page in view.document().page_iter(&view)? {
-            let page = page?;
-            let result = writer::build_page_output(&view, &page, &writer::BuildOptions::default())?;
-            writer::apply_page_output_with_page_objects(&mut pdf, &result, &page_objects)?;
+        let widths = writer::collect_exact_font_widths(&pdf, doc, &installed);
+        let mut tracker = writer::FormWriteTracker::default();
+        for page in doc.pages() {
+            let options = writer::BuildOptions {
+                debug,
+                merge_text_blocks: true,
+                font_widths: widths.get(page.page_number()).cloned(),
+                ..Default::default()
+            };
+            let result = writer::build_page_output(doc, page, &options)?;
+            writer::apply_page_output_with_ir_tracked(
+                &mut pdf,
+                &result,
+                doc.page_objects(),
+                &mut tracker,
+            )?;
         }
         pdf.save(output)?;
         Ok(())
     }
 }
 
+// The upstream Python runner keeps this stage transition private. Move the
+// typed fields, rather than round-tripping the rendered document through JSON.
+fn into_writer(mut doc: ir::TypesettingIrDocument) -> ir::WriterIrDocument {
+    fn glyph(c: ir::TypesettingCharacter) -> ir::WriterCharacter {
+        let payload = c.payload().clone().into_writer();
+        c.into_writer(payload)
+    }
+    let pages = std::mem::take(doc.pages_mut())
+        .into_iter()
+        .map(|mut p| {
+            let xobjects = p
+                .xobjects()
+                .iter()
+                .cloned()
+                .map(|v| v.into_writer())
+                .collect();
+            let layouts = p
+                .layouts()
+                .iter()
+                .cloned()
+                .map(|v| v.into_writer())
+                .collect();
+            let rects = std::mem::take(p.debug_rectangles_mut())
+                .into_iter()
+                .map(|v| v.into_writer())
+                .collect();
+            let labels = std::mem::take(p.debug_labels_mut())
+                .into_iter()
+                .map(|mut v| {
+                    let chars = std::mem::take(v.rendered_characters_mut())
+                        .into_iter()
+                        .map(glyph)
+                        .collect();
+                    v.into_writer(chars)
+                })
+                .collect();
+            let paras = std::mem::take(p.paragraphs_mut())
+                .into_iter()
+                .map(|mut para| {
+                    let content = std::mem::take(para.content_mut())
+                        .into_iter()
+                        .map(|item| match item {
+                            ir::TypesettingParagraphContent::Formula { id } => {
+                                ir::WriterParagraphContent::Formula { id }
+                            }
+                            ir::TypesettingParagraphContent::RenderedCharacter { value } => {
+                                ir::WriterParagraphContent::RenderedCharacter {
+                                    value: glyph(value),
+                                }
+                            }
+                        })
+                        .collect();
+                    para.into_writer(content)
+                })
+                .collect();
+            let chars = p
+                .ungrouped_characters()
+                .iter()
+                .cloned()
+                .map(glyph)
+                .collect();
+            let curves = std::mem::take(p.curves_mut())
+                .into_iter()
+                .map(|v| v.into_writer())
+                .collect();
+            let forms = std::mem::take(p.forms_mut())
+                .into_iter()
+                .map(|v| v.into_writer())
+                .collect();
+            p.into_writer(
+                xobjects, layouts, rects, labels, paras, chars, curves, forms,
+            )
+        })
+        .collect();
+    doc.into_writer(pages)
+}
+
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("BABELDOC_VERSION", "0.7.1")?;
+    module.add("BABELDOC_VERSION", "0.8.1")?;
     module.add("BABELDOC_REVISION", REVISION)?;
     module.add_class::<FontAssets>()?;
     module.add_class::<Document>()?;

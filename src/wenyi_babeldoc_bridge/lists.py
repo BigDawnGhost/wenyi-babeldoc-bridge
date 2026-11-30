@@ -7,7 +7,7 @@ import re
 from statistics import median
 from typing import Any
 
-from wenyi_babeldoc_bridge.annotations import _characters
+from wenyi_babeldoc_bridge.annotations import _characters, paints_text
 from wenyi_babeldoc_bridge.schema import row_range_errors
 
 _CID = re.compile(r"\(cid:(\d+)\)")
@@ -20,7 +20,7 @@ def _size(char: Any) -> float:
 def _ink(char: Any) -> bool:
     if getattr(char, "vertical", False):
         return False
-    if getattr(char, "visual_roundtrip_text_render_mode", None) in (3, 7):
+    if not paints_text(char):
         return False
     box = getattr(getattr(char, "visual_bbox", None), "box", None) or char.box
     return box.x < box.x2 and box.y < box.y2

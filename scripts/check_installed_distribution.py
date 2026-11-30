@@ -33,6 +33,8 @@ def check_package_files(installed: Distribution) -> None:
         "",
         "desktop_runtime",
         "native",
+        "ir_projection",
+        "math_fonts",
         "pipeline",
         "probe_extract",
         "probe_fillback",

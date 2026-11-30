@@ -78,7 +78,7 @@ class DirectoryRowTests(unittest.TestCase):
         source, items, boundaries = prepare_protected_annotations(
             para,
             [],
-            fonts=[],
+            fallback_fonts=set(),
             bb={"Box": NS, "PdfFormula": NS, "PdfParagraphComposition": NS},
             offsets=offsets,
         )

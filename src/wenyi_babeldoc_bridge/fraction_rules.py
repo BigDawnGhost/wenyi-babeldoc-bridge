@@ -1,15 +1,16 @@
-"""Claim original inline image-mask rules between stacked mathematical glyphs."""
+"""Identify a fraction bar by its paint order and the glyphs above and below."""
 
 from __future__ import annotations
 
 import base64
 import json
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
-from .annotations import _rect, _visible_rect
+from .annotations import _rect, _visible_rect, paints_text
 
 _MASK_KEY_ALIASES = {
     "IM": "ImageMask",
@@ -30,6 +31,7 @@ class InlineFraction:
     span: tuple[int, int]
     gap: tuple[int, int]
     rule: Any
+    is_curve: bool
 
 
 def _is_solid_inline_mask(form: Any) -> bool:
@@ -108,11 +110,18 @@ def _fits_rule(rule: Any, numerator: Any, denominator: Any, body_size: float) ->
     if not 0 < size <= body_size * 0.85:
         return False
     x, y, x2, y2 = _rect(rule.box)
+    if thickness := getattr(rule, "horizontal_stroke_thickness", None):
+        y -= thickness / 2
+        y2 += thickness / 2
     width, height = x2 - x, y2 - y
     if height > size * 0.15:
         return False
     for glyph, above in ((numerator, True), (denominator, False)):
-        if glyph.vertical or not size * 0.85 <= glyph.pdf_style.font_size <= size:
+        if (
+            not paints_text(glyph)
+            or glyph.vertical
+            or not size * 0.85 <= glyph.pdf_style.font_size <= size
+        ):
             return False
         a, b, c, d = _visible_rect(glyph)
         overlap = min(c, x2) - max(a, x)
@@ -123,22 +132,29 @@ def _fits_rule(rule: Any, numerator: Any, denominator: Any, body_size: float) ->
 
 
 class FractionRules:
-    """Track page forms that can move into a frozen fraction, at most once."""
+    """Index bars within one owner: the page, or one existing native formula."""
 
-    def __init__(self, forms: list[Any]):
-        self._rules: dict[tuple[int, int], Any] = {}
+    def __init__(self, forms: Sequence[Any], curves: Sequence[Any] = ()):
+        self._rules: dict[tuple[int, int], tuple[Any, bool]] = {}
         ambiguous = set()
         self._claimed: set[int] = set()
-        for form in forms:
-            if form.render_order is None or form.box is None:
-                continue
-            x, y, x2, y2 = _rect(form.box)
-            if not 0 < y2 - y <= (x2 - x) * 0.25 or not _is_solid_inline_mask(form):
-                continue
-            key = (form.xobj_id, form.render_order)
-            if key in self._rules:
-                ambiguous.add(key)
-            self._rules[key] = form
+        for is_curve, objects in ((False, forms), (True, curves)):
+            for obj in objects:
+                if getattr(obj, "render_order", None) is None or obj.box is None:
+                    continue
+                if is_curve:
+                    if getattr(obj, "horizontal_stroke_thickness", None) is None:
+                        continue
+                else:
+                    x, y, x2, y2 = _rect(obj.box)
+                    if not 0 < y2 - y <= (x2 - x) * 0.25 or not _is_solid_inline_mask(
+                        obj
+                    ):
+                        continue
+                key = (obj.xobj_id, obj.render_order)
+                if key in self._rules:
+                    ambiguous.add(key)
+                self._rules[key] = obj, is_curve
         for key in ambiguous:
             del self._rules[key]
 
@@ -161,8 +177,11 @@ class FractionRules:
                 or bottom.xobj_id != top.xobj_id
             ):
                 continue
-            rule = self._rules.get((top.xobj_id, order + 1))
-            if rule is None or id(rule) in self._claimed:
+            entry = self._rules.get((top.xobj_id, order + 1))
+            if entry is None:
+                continue
+            rule, is_curve = entry
+            if id(rule) in self._claimed:
                 continue
             if mid > mid2 or source[mid:mid2].strip():
                 continue
@@ -170,18 +189,22 @@ class FractionRules:
                 len(text) == 1 and text.isalnum()
                 for text in (source[start:mid], source[mid2:end])
             ) and _fits_rule(rule, top, bottom, body_size):
-                candidates.append(InlineFraction((start, end), (mid, mid2), rule))
+                candidates.append(
+                    InlineFraction((start, end), (mid, mid2), rule, is_curve)
+                )
         # A glyph or mask with two possible roles is not a confirmed fraction.
         uses = Counter(start for f in candidates for start in (f.span[0], f.gap[1]))
-        forms = Counter(id(f.rule) for f in candidates)
+        bars = Counter(id(f.rule) for f in candidates)
         return [
             f
             for f in candidates
-            if uses[f.span[0]] == uses[f.gap[1]] == forms[id(f.rule)] == 1
+            if uses[f.span[0]] == uses[f.gap[1]] == bars[id(f.rule)] == 1
         ]
 
     def claim(self, fractions: list[InlineFraction]) -> None:
         self._claimed.update(id(f.rule) for f in fractions)
 
-    def remaining(self, forms: list[Any]) -> list[Any]:
-        return [form for form in forms if id(form) not in self._claimed]
+    def remaining(self, objects: list[Any]) -> list[Any]:
+        if not self._claimed:
+            return objects
+        return [obj for obj in objects if id(obj) not in self._claimed]

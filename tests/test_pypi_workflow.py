@@ -240,12 +240,13 @@ class PyPIWorkflowTests(unittest.TestCase):
             step for step in job["steps"] if "cibuildwheel@" in step.get("uses", "")
         )
         env = build["env"]
-        self.assertEqual(env["CIBW_BUILD"], "cp310-*")
+        self.assertEqual(env["CIBW_BUILD"], "cp311-*")
         self.assertIn("httpx", env["CIBW_TEST_REQUIRES"].split())
         self.assertEqual(
             set(env["CIBW_TEST_SOURCES"].split()),
             {
                 "tests/test_native.py",
+                "tests/test_ir_projection.py",
                 "tests/test_schema.py",
                 "scripts/check_installed_distribution.py",
             },
@@ -258,6 +259,7 @@ class PyPIWorkflowTests(unittest.TestCase):
                 "scripts/check_installed_distribution.py",
                 "tests",
                 "test_native",
+                "test_ir_projection",
                 "test_schema",
             ],
         )

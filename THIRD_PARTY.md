@@ -21,8 +21,8 @@ https://github.com/BigDawnGhost/wenyi-babeldoc-bridge/releases
 
 Key upstream projects include:
 
-- BabelDOC 0.7.1: https://github.com/funstory-ai/BabelDOC (AGPL-3.0),
-  native revision `d922e2b0c5a353bde8731921eb442c07ae75849d`
+- BabelDOC 0.8.1: https://github.com/funstory-ai/BabelDOC (AGPL-3.0),
+  native revision `082cfd5b71eb6372a303dc692102314b7d9f5d43`
 - PyMuPDF/MuPDF (exact installed versions in each runtime): https://github.com/pymupdf/PyMuPDF and
   https://mupdf.com/ (AGPL-3.0)
 - Levenshtein: https://github.com/rapidfuzz/Levenshtein (GPL-2.0-or-later)
@@ -31,7 +31,7 @@ Key upstream projects include:
 
 ## Offline assets
 
-Asset bytes are verified against BabelDOC 0.7.1's embedded SHA3-256 hashes.
+Asset bytes are verified against BabelDOC 0.8.1's embedded SHA3-256 hashes.
 The archive also includes the native parser's CMap JSON files from
 https://github.com/funstory-ai/BabelDOC-Assets/tree/main/cmap.
 The model ZIP includes complete OFL, Apache and tokenizer license texts.

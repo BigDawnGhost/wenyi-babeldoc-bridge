@@ -155,7 +155,7 @@ class RuntimeArchiveTests(unittest.TestCase):
             self.assertEqual(command[index - 1], "--copy-metadata")
 
     def test_runtime_requires_only_the_headless_opencv_distribution(self):
-        installed = {"babeldoc": "0.7.1", "opencv-python-headless": "4.12.0.88"}
+        installed = {"babeldoc": "0.8.1", "opencv-python-headless": "4.12.0.88"}
 
         def version(name):
             if name not in installed:
@@ -178,7 +178,7 @@ class RuntimeArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "opencv-python-headless"):
                 builder.validate_runtime_environment()
             installed["babeldoc"] = "0.5.20"
-            with self.assertRaisesRegex(RuntimeError, "BabelDOC 0.7.1"):
+            with self.assertRaisesRegex(RuntimeError, "BabelDOC 0.8.1"):
                 builder.validate_runtime_environment()
 
     def test_size_report_counts_installed_files_and_groups_internal_packages(self):

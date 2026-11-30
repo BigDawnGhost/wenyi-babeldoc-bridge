@@ -1,5 +1,5 @@
 # Desktop protocol 1: pin the same BabelDOC engine used by the HTTP service.
-babeldoc==0.7.1
+babeldoc==0.8.1
 peewee==3.19.0
 pyinstaller==6.16.0
 # The last universal2 wheel avoids mixing Homebrew and Python OpenSSL on Intel.

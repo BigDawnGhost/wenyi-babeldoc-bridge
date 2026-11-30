@@ -64,10 +64,8 @@ class PackageVersionTests(unittest.TestCase):
         )
         constraints = (ROOT / "desktop-constraints.txt").read_text().splitlines()
         pin = next(item for item in constraints if item.startswith("babeldoc=="))
-        self.assertEqual(pin, "babeldoc==0.7.1")
-        self.assertIn("0.7.1", dependency.specifier)
-        self.assertNotIn("0.7.2", dependency.specifier)
-        self.assertNotIn("0.5.20", dependency.specifier)
+        self.assertEqual(pin, "babeldoc==0.8.1")
+        self.assertEqual(str(dependency), pin)
 
     def test_pymupdf_stays_on_1x_without_a_minor_pin(self):
         from packaging.requirements import Requirement

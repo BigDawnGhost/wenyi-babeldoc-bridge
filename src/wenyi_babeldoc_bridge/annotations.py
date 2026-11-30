@@ -72,6 +72,11 @@ def _visible_rect(char: Any) -> tuple[float, float, float, float]:
     return _rect(getattr(getattr(char, "visual_bbox", None), "box", None) or char.box)
 
 
+def paints_text(char: Any) -> bool:
+    """Invisible and clip-only source glyphs are not geometric ink evidence."""
+    return getattr(char, "visual_roundtrip_text_render_mode", None) not in (3, 7)
+
+
 def extract_inline_annotations(
     para: Any,
     links: list[dict[str, Any]],

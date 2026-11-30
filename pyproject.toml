@@ -3,11 +3,11 @@ name = "wenyi-babeldoc-bridge"
 dynamic = ["version"]
 description = "AGPL BabelDOC HTTP bridge for Wenyi (extract paragraphs / fillback PDF)."
 readme = "README.md"
-requires-python = ">=3.10,<3.14"
+requires-python = ">=3.11,<3.14"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE", "NATIVE_NOTICES.md", "THIRD_PARTY.md"]
 dependencies = [
-    "babeldoc==0.7.1",
+    "babeldoc==0.8.1",
     "fastapi>=0.115",
     "uvicorn>=0.30",
     "python-multipart>=0.0.9",
@@ -37,7 +37,7 @@ args = ["--locked"]
 
 [tool.ruff]
 line-length = 88
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
