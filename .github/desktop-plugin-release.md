@@ -1,29 +1,29 @@
 ## English
 
-This update to the optional BabelDOC plugin and Python package preserves printed page numbers when translating a PDF's table of contents. It does not update the Wenyi Desktop application.
+BabelDOC Bridge 0.3.0 upgrades the PDF engine from BabelDOC 0.7.1 to 0.8.1. This release updates the optional Wenyi Desktop plugin and the `wenyi-babeldoc-bridge` Python package. It does not require a change to the Wenyi HTTP client.
 
 ### Fixes
 
-- **Contents entries:** In a recognized front-of-book contents section, titles can be translated independently, including wrapped titles. The printed decimal page numbers stay at their original positions. A link on a number keeps its original destination if that page is included in the output; the bridge does not recalculate printed numbers from links.
-- **Scope:** The repair requires a contents heading and a consistent page-number column supported by dot leaders or links on the same row. It stops when the contents section ends. A missing page-number column or an ambiguous two-column layout uses the existing extraction path.
+- **Inline math:** Formulas already recognized by BabelDOC keep their glyphs, graphics and baseline. A simple stacked fraction keeps its original bar without drawing it twice. A body font with `Math` or `Symbol` in its name no longer makes a passage untranslatable on that evidence alone.
+- **Translations that do not fit:** If the engine falls back to the original paragraph, fillback returns HTTP 400 instead of delivering the source text as a translation. Shorten the translation and retry with the same session.
 
 ### Upgrade notes
 
-- Desktop users can update the plugin in Settings. Python users should upgrade `wenyi-babeldoc-bridge` in their dedicated environment, run `uv pip check`, and restart the service.
-- Re-extract the original PDF to apply this repair. Re-exporting an existing frozen session does not change its paragraph boundaries. No change to the HTTP client is required.
+- **Sessions:** Finish active tasks before updating. The new engine cannot restore BabelDOC 0.7.1 snapshots; extract the original PDF again to start a new session.
+- **Installation:** Update the plugin in Wenyi Desktop Settings. For a manual installation, use Python 3.11–3.13, install `wenyi-babeldoc-bridge==0.3.0`, run `uv pip check`, then restart the bridge. A Wenyi client on Python 3.10 can still connect to the newer bridge over HTTP.
 
 ---
 
 ## 中文
 
-本次更新面向可选 BabelDOC 插件和 Python 包，修复翻译 PDF 目录时印刷页码随标题移动的问题，不包含 Wenyi Desktop 主程序更新。
+BabelDOC Bridge 0.3.0 将 PDF 引擎从 BabelDOC 0.7.1 升级到 0.8.1。本次发布更新可选的 Wenyi Desktop 插件和 `wenyi-babeldoc-bridge` Python 包，无需修改 Wenyi HTTP 客户端。
 
 ### 问题修复
 
-- **目录条目：** 在确认的书前目录中，标题可逐条翻译，跨行标题也能作为一项处理。印刷的十进制页码保留在原位置。页码上原有的链接在目标页包含于输出时仍指向原落点；不会根据链接重算印刷页码。
-- **适用范围：** 需要有目录标题、对齐的页码列，以及点引导线或本行链接作为佐证。目录结束后不再套用这条规则。没有页码列或双栏归属不明确时，沿用原抽取逻辑。
+- **行内公式：** BabelDOC 已识别的完整公式保留原字形、图形和基线。简单堆叠分数保留原横线，不会重复绘制。正文字体名称中含有 `Math` 或 `Symbol`，不再单凭这一点就把整段排除在翻译之外。
+- **译文排不下时：** 如果引擎回退到原段落，回填会返回 HTTP 400，不会把原文当作译文交付。可缩短译文，在同一会话中重试。
 
 ### 升级说明
 
-- Desktop 用户可在设置中更新插件。Python 用户请在专用环境中升级 `wenyi-babeldoc-bridge`，运行 `uv pip check`，然后重启服务。
-- 要启用修正，请重新提取原 PDF。重新导出旧会话不会改变段落边界，无需修改 HTTP 客户端。
+- **会话：** 请先完成进行中的任务，再升级。新引擎不能恢复 BabelDOC 0.7.1 的快照；请从原始 PDF 重新提取，建立新会话。
+- **安装：** Desktop 用户可在 Wenyi Desktop 设置中更新插件。手动安装请使用 Python 3.11–3.13，安装 `wenyi-babeldoc-bridge==0.3.0`，运行 `uv pip check`，再重启 bridge。使用 Python 3.10 的 Wenyi 客户端仍可通过 HTTP 连接新版 bridge。
