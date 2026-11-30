@@ -19,13 +19,6 @@ from .annotations import (
 )
 from .fraction_rules import FractionRules, InlineFraction
 
-# Font names are evidence of mathematical glyphs, not a Unicode correction table.
-# Missing ToUnicode or italics alone must never turn prose into an opaque object.
-_MATH_FONT = re.compile(
-    r"AdvPSM[PI]|AdvSPSMI|AdvP4C4E|AdvPSMSAM|"
-    r"Math|Symbol|CMSY|CMEX|CMMI|MSAM|MSBM",
-    re.IGNORECASE,
-)
 _TOKEN = re.compile(r"\(cid:\d+\)|[^\W\d_]+|\d+(?:\.\d+)?|[^\w\s]|\w")
 _FUNCTIONS = {"sin", "cos", "tan", "sinh", "cosh", "log", "ln", "exp", "Re", "Im"}
 _SET_NUMBER = re.compile(r"[+−-]?\s*\d+(?:\.\d+)?")
@@ -255,15 +248,15 @@ def _set_literal_tokens(
     return result
 
 
-def restore_protected_formula_baselines(para: Any, items: list[dict[str, Any]]) -> None:
-    """Anchor protected objects to their original prose line before injection.
+def _anchor_formulas(para: Any, formulas: list[Any]) -> None:
+    """Anchor newly assembled formulas to their original prose line.
 
     Native typesetting places ``box.y - y_offset`` on the new text baseline.
     A merged object's bounding-box bottom is not that baseline: subscripts and
-    tall operators can extend below it. Recover the anchor from frozen glyphs on
-    every fillback, including snapshots made before this policy existed. Never
-    move individual glyphs or rewrite the durable snapshot.
+    tall operators can extend below it. Never move individual glyphs.
     """
+    if not formulas:
+        return
     compositions = para.pdf_paragraph_composition or []
     prose = [
         char
@@ -277,10 +270,7 @@ def restore_protected_formula_baselines(para: Any, items: list[dict[str, Any]]) 
     size = getattr(para.pdf_style, "font_size", None)
     if not size:
         return
-    for item in items:
-        if item["kind"] != "formula" or not item.get("protected"):
-            continue
-        formula = compositions[item["composition_index"]].pdf_formula
+    for formula in formulas:
         if getattr(formula, "is_corner_mark", False) or not formula.pdf_character:
             continue
         # Prefer body-size math glyphs over numerator/subscript glyphs. Compare
@@ -306,11 +296,50 @@ def restore_protected_formula_baselines(para: Any, items: list[dict[str, Any]]) 
             formula.y_offset = formula.box.y - neighbor.box.y
 
 
+def restore_legacy_formula_baselines(para: Any, items: list[dict[str, Any]]) -> None:
+    """Session v3 did not freeze bridge-computed offsets at extraction."""
+    _anchor_formulas(
+        para,
+        [
+            para.pdf_paragraph_composition[item["composition_index"]].pdf_formula
+            for item in items
+            if item["kind"] == "formula" and item.get("protected")
+        ],
+    )
+
+
+def _intact_formula_index(original, members, extra_bars, attached_ids) -> int | None:
+    """Return the existing carrier if it already owns the complete region."""
+    if not members or extra_bars:
+        return None
+    index = members[0][0]
+    if any(ci != index or id(c) in attached_ids for ci, _, c in members):
+        return None
+    formula = getattr(original[index], "pdf_formula", None)
+    if formula is None:
+        return None
+    ids = {id(c) for c in formula.pdf_character if (c.char_unicode or "").strip()}
+    if ids != {id(c) for _, _, c in members}:
+        return None
+    if getattr(formula, "pdf_curve", None) or getattr(formula, "pdf_form", None):
+        return index
+    if not any(
+        s.isalnum() for c in formula.pdf_character for s in c.char_unicode or ""
+    ) and any(
+        not (c.char_unicode or "").strip()
+        and c.box.x2 - c.box.x > c.pdf_style.font_size
+        for c in formula.pdf_character
+    ):
+        # A mark-only carrier can include a wide synthetic gap.
+        return None
+    return index
+
+
 def prepare_protected_annotations(
     para: Any,
     links: list[dict[str, Any]],
     *,
-    fonts: list[Any],
+    fallback_fonts: set[str],
     bb: dict[str, Any],
     offsets: dict[int, tuple[int, int]] | None = None,
     attachments: Sequence[tuple[Any, Any]] = (),
@@ -324,7 +353,7 @@ def prepare_protected_annotations(
         return _prepare_protected_annotations(
             para,
             links,
-            fonts=fonts,
+            fallback_fonts=fallback_fonts,
             bb=bb,
             offsets=offsets,
             attachments=attachments,
@@ -343,7 +372,7 @@ def _prepare_protected_annotations(
     para: Any,
     links: list[dict[str, Any]],
     *,
-    fonts: list[Any],
+    fallback_fonts: set[str],
     bb: dict[str, Any],
     offsets: dict[int, tuple[int, int]] | None = None,
     attachments: Sequence[tuple[Any, Any]] = (),
@@ -360,7 +389,6 @@ def _prepare_protected_annotations(
     source = para.unicode or ""
     chars = _source_characters(para, offsets)
     original = list(para.pdf_paragraph_composition or [])
-    names = {font.font_id: font.name or "" for font in fonts}
     attached_ids = {id(char) for pair in attachments for char in pair}
     relocated_ids = {id(mark) for _, mark in attachments}
     fixed_ids = {id(char) for char in fixed_glyphs}
@@ -371,21 +399,15 @@ def _prepare_protected_annotations(
     }
     # The layout fallback can produce paragraphs with glyph styles but no body
     # style. Only run heuristics that compare to a body size when it is known.
-    body_size = getattr(para.pdf_style, "font_size", None)
-    fractions = (
-        fraction_rules.match(source, chars, body_size)
-        if fraction_rules is not None
-        and body_size
-        and not getattr(para, "vertical", False)
-        else []
-    )
+    body_size = getattr(para.pdf_style, "font_size", None) or 0.0
+    can_match_stack = bool(body_size) and not getattr(para, "vertical", False)
     seeds = [
         (start, end)
         for ci, start, end, char in chars
         if ci in formula_indices
         or id(char) in attached_ids
         or id(char) in fixed_ids
-        or _MATH_FONT.search(names.get(char.pdf_style.font_id, ""))
+        or char.pdf_style.font_id in fallback_fonts
         or any(
             unicodedata.category(c) == "Sm"
             or "MATHEMATICAL" in unicodedata.name(c, "")
@@ -404,23 +426,30 @@ def _prepare_protected_annotations(
         )
         for base, mark in attachments
     ]
-    for fraction in fractions:
-        seeds.append(fraction.span)
-        atomic_spans.append(fraction.span)
     intact_native = {}
-    spans_by_composition: dict[int, list[tuple[int, int]]] = {}
-    for ci, start, end, _ in chars:
-        if ci in formula_indices:
-            spans_by_composition.setdefault(ci, []).append((start, end))
+    chars_by_composition: dict[int, list] = {}
+    for row in chars:
+        if row[0] in formula_indices:
+            chars_by_composition.setdefault(row[0], []).append(row)
+    native_fractions: list[InlineFraction] = []
     for ci in formula_indices:
         formula = original[ci].pdf_formula
-        spans = spans_by_composition.get(ci, [])
-        if spans and (
-            getattr(formula, "pdf_curve", None) or getattr(formula, "pdf_form", None)
-        ):
-            span = (min(a for a, _ in spans), max(b for _, b in spans))
+        native_chars = chars_by_composition.get(ci, [])
+        curves = getattr(formula, "pdf_curve", None) or []
+        forms = getattr(formula, "pdf_form", None) or []
+        if native_chars and (curves or forms):
+            span = (
+                min(row[1] for row in native_chars),
+                max(row[2] for row in native_chars),
+            )
             seeds.append(span)
             atomic_spans.append(span)
+            # Read-only: upstream owns this graphic. Only identify confirmed
+            # division for object_source; never add or move the bar again.
+            if can_match_stack:
+                native_fractions.extend(
+                    FractionRules(forms, curves).match(source, native_chars, body_size)
+                )
         # Do not split existing fractions/multiline expressions just because
         # their glyphs are farther apart. Mark-only carriers are not evidence.
         if any(
@@ -428,6 +457,19 @@ def _prepare_protected_annotations(
             for char in formula.pdf_character
         ) and not any(id(char) in relocated_ids for char in formula.pdf_character):
             intact_native.update((id(char), ci) for char in formula.pdf_character)
+    native_stacks = {f.span for f in native_fractions}
+    loose_fractions = (
+        [
+            f
+            for f in fraction_rules.match(source, chars, body_size)
+            if f.span not in native_stacks
+        ]
+        if can_match_stack and fraction_rules is not None
+        else []
+    )
+    for fraction in loose_fractions:
+        seeds.append(fraction.span)
+        atomic_spans.append(fraction.span)
     # Extending an intact base object must not break its existing fraction/line
     # structure. Only the mark's former carrier loses its native grouping.
     for base, mark in attachments:
@@ -505,7 +547,7 @@ def _prepare_protected_annotations(
     starts = [left for left, _ in regions]
     members = [[] for _ in regions]
     fraction_members: list[list[InlineFraction]] = [[] for _ in regions]
-    for fraction in fractions:
+    for fraction in loose_fractions:
         left, right = fraction.span
         region = bisect_right(starts, left) - 1
         if region < 0 or right > regions[region][1]:
@@ -517,35 +559,15 @@ def _prepare_protected_annotations(
         if region >= 0 and end <= regions[region][1]:
             members[region].append((ci, start, char))
             frozen_ids.add(id(char))
-    compositions = []
-    for comp in original:
-        glyphs = _characters(comp)
-        remaining = [
-            char
-            for char in glyphs
-            if id(char) not in frozen_ids and (char.char_unicode or "").strip()
-        ]
-        if not remaining:
-            continue
-        if len(remaining) == len(glyphs):
-            compositions.append(comp)
-            continue
-        run = getattr(comp, "pdf_same_style_characters", None)
-        line = getattr(comp, "pdf_line", None)
-        carrier = copy(run or line)
-        if carrier is None:
-            raise ValueError("Cannot split a mathematical glyph carrier safely")
-        carrier.pdf_character = remaining
-        replacement = copy(comp)
-        if run is not None:
-            replacement.pdf_same_style_characters = carrier
-        elif line is not None:
-            replacement.pdf_line = carrier
-        else:
-            raise ValueError("Cannot split a mathematical glyph carrier safely")
-        compositions.append(replacement)
-
+    reused = set()
+    rebuilt = []
     for region_members, inline_fractions in zip(members, fraction_members):
+        index = _intact_formula_index(
+            original, region_members, inline_fractions, attached_ids
+        )
+        if index is not None:
+            reused.add(index)
+            continue
         glyphs = [char for _, _, char in sorted(region_members, key=lambda row: row[1])]
         formulas = [
             original[ci].pdf_formula
@@ -569,12 +591,12 @@ def _prepare_protected_annotations(
             curve
             for value in formulas
             for curve in (getattr(value, "pdf_curve", None) or [])
-        ]
+        ] + [f.rule for f in inline_fractions if f.is_curve]
         forms = [
             form
             for value in formulas
             for form in (getattr(value, "pdf_form", None) or [])
-        ] + [fraction.rule for fraction in inline_fractions]
+        ] + [f.rule for f in inline_fractions if not f.is_curve]
         boxes = [char.box for char in glyphs] + [
             item.box
             for item in (*curves, *forms)
@@ -596,45 +618,59 @@ def _prepare_protected_annotations(
             x_advance=box.x2 - box.x,
             is_corner_mark=False,
         )
-        if (
-            len(formulas) == 1
-            and not inline_fractions
-            and not glyph_ids & attached_ids
-            and glyph_ids
-            == {
-                id(char)
-                for char in formulas[0].pdf_character
-                if (char.char_unicode or "").strip()
-            }
-            and not any(
-                not (char.char_unicode or "").strip()
-                and char.box.x2 - char.box.x > char.pdf_style.font_size
-                for char in formulas[0].pdf_character
-            )
-        ):
-            # A standalone native object already owns offsets such as a citation's
-            # superscript baseline; do not reset its geometry while protecting it.
-            formula = formulas[0]
-        compositions.append(bb["PdfParagraphComposition"](pdf_formula=formula))
-    para.pdf_paragraph_composition = compositions
+        rebuilt.append(formula)
+
+    has_prose = bool(cleaned.strip())
+    if rebuilt or (not has_prose and len(reused) != len(original)):
+        compositions = []
+        for ci, comp in enumerate(original):
+            glyphs = _characters(comp)
+            if ci in reused or (
+                has_prose and not any(id(c) in frozen_ids for c in glyphs)
+            ):
+                compositions.append(comp)
+                continue
+            remaining = [
+                c
+                for c in glyphs
+                if id(c) not in frozen_ids and (c.char_unicode or "").strip()
+            ]
+            if not remaining:
+                continue
+            run = getattr(comp, "pdf_same_style_characters", None)
+            line = getattr(comp, "pdf_line", None)
+            carrier = copy(run if run is not None else line)
+            if carrier is None:
+                raise ValueError("Cannot split a mathematical glyph carrier safely")
+            carrier.pdf_character = remaining
+            replacement = copy(comp)
+            if run is not None:
+                replacement.pdf_same_style_characters = carrier
+            else:
+                replacement.pdf_line = carrier
+            compositions.append(replacement)
+        compositions.extend(
+            bb["PdfParagraphComposition"](pdf_formula=f) for f in rebuilt
+        )
+        para.pdf_paragraph_composition = compositions
+        _anchor_formulas(para, rebuilt)
     # Reuse exact offsets after regrouping, including NFKC-expanded glyph spellings.
     mapped = {id(char): (start, end) for _, start, end, char in chars}
     # Formula-only paragraphs are omitted from translation inputs. Their links
     # retain original PDF rectangles rather than becoming text-alignment links.
-    items = extract_inline_annotations(
-        para, links if cleaned.strip() else [], offsets=mapped
-    )
+    items = extract_inline_annotations(para, links if has_prose else [], offsets=mapped)
 
     original_spans = {
         item["id"]: (item["source_start"], item["source_end"]) for item in items
     }
     result = []
+    fractions = sorted((*native_fractions, *loose_fractions), key=lambda f: f.span)
     for item in items:
         start, end = item["source_start"], item["source_end"]
         item["source_start"], item["source_end"] = boundaries[start], boundaries[end]
         if item["kind"] == "formula":
             # Spell a confirmed stack with "/" for model context only. The
-            # rendered rule is the original form, not a replacement slash.
+            # rendered rule is the original graphic, not a replacement slash.
             reference = []
             cursor = start
             for fraction in fractions:
@@ -657,5 +693,5 @@ def _prepare_protected_annotations(
             continue
         result.append(item)
     if fraction_rules is not None:
-        fraction_rules.claim(fractions)
+        fraction_rules.claim(loose_fractions)
     return cleaned, result, boundaries

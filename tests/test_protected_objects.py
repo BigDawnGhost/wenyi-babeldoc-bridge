@@ -12,6 +12,7 @@ from wenyi_babeldoc_bridge.annotations import (
     inject_aligned_translation,
     validate_annotation_placements,
 )
+from wenyi_babeldoc_bridge.math_fonts import fallback_font_ids
 from wenyi_babeldoc_bridge.protected_objects import prepare_protected_annotations
 
 
@@ -33,7 +34,7 @@ class ProtectedObjectTests(unittest.TestCase):
             pdf_style=base,
             pdf_paragraph_composition=[NS(pdf_line=NS(pdf_character=chars))],
         )
-        fonts = [NS(font_id="math", name="ABCDEF+AdvPSMP10")]
+        fonts = fallback_font_ids([NS(font_id="math", name="ABCDEF+AdvPSMP10")])
         bb = {
             "PdfParagraphComposition": NS,
             "PdfSameStyleUnicodeCharacters": NS,
@@ -43,9 +44,112 @@ class ProtectedObjectTests(unittest.TestCase):
         }
         return para, chars, fonts, bb
 
+    def test_native_prose_is_not_reclassified_by_broad_font_substrings(self):
+        for name in ("GlosaMath Book", "ABCDEF+ITCSymbolStd", "NewCM10-Regular"):
+            with self.subTest(font=name):
+                para, _, _, bb = self.paragraph("Ordinary prose.", math_letters="")
+                original = para.pdf_paragraph_composition
+                source, items, _ = prepare_protected_annotations(
+                    para,
+                    [],
+                    fallback_fonts=fallback_font_ids([NS(font_id="body", name=name)]),
+                    bb=bb,
+                )
+                self.assertEqual(source, "Ordinary prose.")
+                self.assertEqual(items, [])
+                self.assertIs(para.pdf_paragraph_composition, original)
+
+        # This publisher's math family is not covered by native classification.
+        para, _, _, bb = self.paragraph("Keep g.", math_letters="g")
+        source, items, _ = prepare_protected_annotations(
+            para,
+            [],
+            fallback_fonts=fallback_font_ids(
+                [NS(font_id="math", name="ABCDEF+AdvPSMI")]
+            ),
+            bb=bb,
+        )
+        self.assertEqual(source, "Keep .")
+        self.assertEqual([a["object_source"] for a in items], ["g"])
+
+    def test_intact_native_formula_keeps_composition_order_and_geometry(self):
+        para, chars, fonts, bb = self.paragraph("Use x<1 now.", math_letters="")
+        native = NS(
+            pdf_character=chars[4:7], box=chars[4].box, x_offset=1.5, y_offset=3
+        )
+        composition = NS(pdf_formula=native)
+        original = [
+            NS(pdf_line=NS(pdf_character=chars[:4])),
+            composition,
+            NS(pdf_line=NS(pdf_character=chars[7:])),
+        ]
+        para.pdf_paragraph_composition = original
+        # No need even to construct a bridge formula for this object.
+        del bb["PdfFormula"]
+        source, items, _ = prepare_protected_annotations(
+            para, [], fallback_fonts=fonts, bb=bb
+        )
+        self.assertEqual(source, "Use  now.")
+        [item] = [i for i in items if i.get("protected")]
+        self.assertEqual((item["composition_index"], item["object_source"]), (1, "x<1"))
+        self.assertTrue(
+            all(
+                a is b
+                for a, b in zip(original, para.pdf_paragraph_composition, strict=True)
+            )
+        )
+        self.assertEqual((native.x_offset, native.y_offset), (1.5, 3))
+
+    def test_describing_native_bar_never_changes_its_carrier_or_baseline(self):
+        for thickness, reference in ((0.4, "d/2"), (None, "d 2")):
+            with self.subTest(known_stroke=thickness):
+                para, chars, fonts, bb = self.paragraph("Use d 2 now.", math_letters="")
+                d, two = chars[4], chars[6]
+                for char, y, order in ((d, 14, 20), (two, 7, 22)):
+                    char.box = NS(x=4, x2=8, y=y, y2=y + 5)
+                    char.pdf_style.font_size = 8
+                    char.render_order, char.xobj_id, char.vertical = order, 0, False
+                bar = NS(
+                    box=NS(x=4, x2=8, y=13, y2=13),
+                    horizontal_stroke_thickness=thickness,
+                    render_order=21,
+                    xobj_id=0,
+                )
+                native = NS(
+                    pdf_character=[d, two],
+                    pdf_curve=[bar],
+                    box=NS(x=4, y=7, x2=8, y2=19),
+                    x_offset=1.5,
+                    y_offset=2.5,
+                    x_advance=4.5,
+                )
+                para.pdf_paragraph_composition = [
+                    NS(pdf_line=NS(pdf_character=chars[:4])),
+                    NS(pdf_formula=native),
+                    NS(pdf_line=NS(pdf_character=chars[7:])),
+                ]
+                comps = para.pdf_paragraph_composition
+                del bb["PdfFormula"]
+                source, items, _ = prepare_protected_annotations(
+                    para, [], fallback_fonts=fonts, bb=bb
+                )
+                self.assertEqual(source, "Use  now.")
+                [item] = items
+                self.assertEqual(
+                    (item["composition_index"], item["object_source"]), (1, reference)
+                )
+                self.assertIs(para.pdf_paragraph_composition, comps)
+                self.assertIs(comps[1].pdf_formula.pdf_curve[0], bar)
+                self.assertEqual(
+                    (native.x_offset, native.y_offset, native.x_advance),
+                    (1.5, 2.5, 4.5),
+                )
+
     def test_math_font_glyph_and_relation_are_one_original_object(self):
         para, chars, fonts, bb = self.paragraph("We wish |g|<1.")
-        source, items, _ = prepare_protected_annotations(para, [], fonts=fonts, bb=bb)
+        source, items, _ = prepare_protected_annotations(
+            para, [], fallback_fonts=fonts, bb=bb
+        )
         objects = [item for item in items if item.get("protected")]
         self.assertEqual(len(objects), 1)
         self.assertEqual(source, "We wish .")
@@ -80,7 +184,7 @@ class ProtectedObjectTests(unittest.TestCase):
                 term[-1].box.y += 4
 
                 source, items, _ = prepare_protected_annotations(
-                    para, [], fonts=fonts, bb=bb
+                    para, [], fallback_fonts=fonts, bb=bb
                 )
                 self.assertEqual(source, "Evaluate .")
                 [item] = [a for a in items if a.get("protected")]
@@ -122,7 +226,7 @@ class ProtectedObjectTests(unittest.TestCase):
                     if disconnected == "context":
                         chars[-2].xobj_id = 1
                 source, _, _ = prepare_protected_annotations(
-                    para, [], fonts=fonts, bb=bb
+                    para, [], fallback_fonts=fonts, bb=bb
                 )
                 self.assertIn("and" if expression.startswith("g") else "xy", source)
 
@@ -140,7 +244,7 @@ class ProtectedObjectTests(unittest.TestCase):
                     )
                     para.unicode = unicodedata.normalize("NFKC", text)
                     source, items, boundaries = prepare_protected_annotations(
-                        para, [], fonts=fonts, bb=bb
+                        para, [], fallback_fonts=fonts, bb=bb
                     )
                     self.assertEqual(source, unicodedata.normalize("NFKC", expected))
                     self.assertEqual(len(boundaries), len(para.unicode) + 1)
@@ -188,7 +292,7 @@ class ProtectedObjectTests(unittest.TestCase):
             NS(pdf_formula=original),
         ]
         source, items, _ = prepare_protected_annotations(
-            para, [], fonts=fonts, bb=bb, offsets=offsets
+            para, [], fallback_fonts=fonts, bb=bb, offsets=offsets
         )
         self.assertEqual(source, "当时继续。")
         [item] = [item for item in items if item.get("protected")]
@@ -213,7 +317,9 @@ class ProtectedObjectTests(unittest.TestCase):
         for i in (5, 7, 8, 13, 14, 15, 16, 18, 19):
             chars[i].pdf_style.font_id = "math"
 
-        source, items, _ = prepare_protected_annotations(para, [], fonts=fonts, bb=bb)
+        source, items, _ = prepare_protected_annotations(
+            para, [], fallback_fonts=fonts, bb=bb
+        )
         self.assertEqual(source, "Use , then continue.")
         [item] = [item for item in items if item.get("protected")]
         self.assertEqual(item["object_source"], "uX,Y0,Y1,σ∈UZ,Φm")
@@ -241,7 +347,7 @@ class ProtectedObjectTests(unittest.TestCase):
                 paint_order = [(c.render_order, c.pdf_character_id) for c in glyphs]
 
                 source, items, boundaries = prepare_protected_annotations(
-                    para, [], fonts=fonts, bb=bb
+                    para, [], fallback_fonts=fonts, bb=bb
                 )
                 self.assertEqual(source, "Use , then continue.")
                 [item] = [item for item in items if item.get("protected")]
@@ -295,24 +401,21 @@ class ProtectedObjectTests(unittest.TestCase):
                         else:
                             char.xobj_id = 1
                 source, _, _ = prepare_protected_annotations(
-                    para, [], fonts=fonts, bb=bb
+                    para, [], fallback_fonts=fonts, bb=bb
                 )
                 self.assertEqual(source.count(","), expression.count(","))
 
     def test_fallback_paragraph_without_body_style_still_protects_math(self):
         from wenyi_babeldoc_bridge.fraction_rules import FractionRules
-        from wenyi_babeldoc_bridge.protected_objects import (
-            restore_protected_formula_baselines,
-        )
 
         para, _, fonts, bb = self.paragraph("Use g < 1.")
         para.pdf_style = None
         source, items, _ = prepare_protected_annotations(
-            para, [], fonts=fonts, bb=bb, fraction_rules=FractionRules([])
+            para, [], fallback_fonts=fonts, bb=bb, fraction_rules=FractionRules([])
         )
         self.assertEqual(source, "Use .")
         self.assertEqual([a["object_source"] for a in items], ["g < 1"])
-        restore_protected_formula_baselines(para, items)
+        self.assertEqual(para.pdf_paragraph_composition[-1].pdf_formula.y_offset, 0)
 
     def test_inline_fraction_keeps_original_rule_and_leaves_unrelated_masks(self):
         from wenyi_babeldoc_bridge.fraction_rules import FractionRules
@@ -348,12 +451,12 @@ class ProtectedObjectTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(ValueError, "unsafe source mapping"):
                 prepare_protected_annotations(
-                    para, [], fonts=fonts, bb=bb, fraction_rules=rules
+                    para, [], fallback_fonts=fonts, bb=bb, fraction_rules=rules
                 )
         self.assertEqual(rules.remaining(forms), forms)
 
         source, items, _ = prepare_protected_annotations(
-            para, [], fonts=fonts, bb=bb, fraction_rules=rules
+            para, [], fallback_fonts=fonts, bb=bb, fraction_rules=rules
         )
         self.assertEqual(source, "Use . Leave v 3 alone.")
         [item] = [item for item in items if item.get("protected")]
@@ -371,7 +474,9 @@ class ProtectedObjectTests(unittest.TestCase):
             NS(pdf_formula=original),
             NS(pdf_line=NS(pdf_character=chars[2:])),
         ]
-        source, items, _ = prepare_protected_annotations(para, [], fonts=fonts, bb=bb)
+        source, items, _ = prepare_protected_annotations(
+            para, [], fallback_fonts=fonts, bb=bb
+        )
         self.assertEqual(source, " Text")
         [item] = [a for a in items if a.get("protected")]
         result = para.pdf_paragraph_composition[item["composition_index"]].pdf_formula
@@ -384,7 +489,7 @@ class ProtectedObjectTests(unittest.TestCase):
                 para, chars, fonts, bb = self.paragraph("x y", math_letters="xy")
                 chars[2].box = NS(x=x, x2=x + 1, y=y, y2=y + 12)
                 _, items, _ = prepare_protected_annotations(
-                    para, [], fonts=fonts, bb=bb
+                    para, [], fallback_fonts=fonts, bb=bb
                 )
                 self.assertEqual(
                     [item["object_source"] for item in items if item.get("protected")],
@@ -404,7 +509,7 @@ class ProtectedObjectTests(unittest.TestCase):
                 )
                 para.pdf_paragraph_composition = [NS(pdf_formula=original)]
                 _, items, _ = prepare_protected_annotations(
-                    para, [], fonts=fonts, bb=bb
+                    para, [], fallback_fonts=fonts, bb=bb
                 )
                 [item] = [item for item in items if item.get("protected")]
                 self.assertIs(
@@ -423,7 +528,7 @@ class ProtectedObjectTests(unittest.TestCase):
             with self.subTest(text=text):
                 para, _, fonts, bb = self.paragraph(text, math_letters=math_letters)
                 source, items, _ = prepare_protected_annotations(
-                    para, [], fonts=fonts, bb=bb
+                    para, [], fallback_fonts=fonts, bb=bb
                 )
                 self.assertEqual(source, expected)
                 [item] = [item for item in items if item.get("protected")]
@@ -453,7 +558,10 @@ class ProtectedObjectTests(unittest.TestCase):
     def test_does_not_freeze_regular_words_or_an_unmapped_font(self):
         para, _, _, bb = self.paragraph("A normal paragraph.", math_letters="")
         source, items, boundaries = prepare_protected_annotations(
-            para, [], fonts=[NS(font_id="body", name="CustomRoman")], bb=bb
+            para,
+            [],
+            fallback_fonts=fallback_font_ids([NS(font_id="body", name="CustomRoman")]),
+            bb=bb,
         )
         self.assertEqual(source, para.unicode)
         self.assertEqual(boundaries, tuple(range(len(source) + 1)))
@@ -463,7 +571,9 @@ class ProtectedObjectTests(unittest.TestCase):
         para, _, fonts, bb = self.paragraph(
             "Let g and h be positive.", math_letters="gh"
         )
-        _, items, _ = prepare_protected_annotations(para, [], fonts=fonts, bb=bb)
+        _, items, _ = prepare_protected_annotations(
+            para, [], fallback_fonts=fonts, bb=bb
+        )
         objects = [item for item in items if item.get("protected")]
         self.assertEqual(len(objects), 2)
         text = "令与为正。"
@@ -500,19 +610,25 @@ class ProtectedObjectTests(unittest.TestCase):
 
     def test_unicode_math_and_greek_variable_without_freezing_greek_prose(self):
         para, _, fonts, bb = self.paragraph("Όταν η≪1 τότε", math_letters="")
-        source, items, _ = prepare_protected_annotations(para, [], fonts=fonts, bb=bb)
+        source, items, _ = prepare_protected_annotations(
+            para, [], fallback_fonts=fonts, bb=bb
+        )
         self.assertEqual(source, "Όταν  τότε")
         self.assertEqual(sum(bool(item.get("protected")) for item in items), 1)
 
     def test_prose_parenthesis_is_not_part_of_the_math_object(self):
         para, _, fonts, bb = self.paragraph("case m<k (traveling)", math_letters="")
-        source, _, _ = prepare_protected_annotations(para, [], fonts=fonts, bb=bb)
+        source, _, _ = prepare_protected_annotations(
+            para, [], fallback_fonts=fonts, bb=bb
+        )
         self.assertEqual(source, "case  (traveling)")
 
     def test_math_alphanumeric_glyph_is_not_lost_during_nfkc_projection(self):
         para, _, fonts, bb = self.paragraph("We use 𝜂 in this region.", math_letters="")
         para.unicode = unicodedata.normalize("NFKC", para.unicode)
-        source, items, _ = prepare_protected_annotations(para, [], fonts=fonts, bb=bb)
+        source, items, _ = prepare_protected_annotations(
+            para, [], fallback_fonts=fonts, bb=bb
+        )
         self.assertEqual(source, "We use  in this region.")
         self.assertEqual(sum(bool(item.get("protected")) for item in items), 1)
         self.assertEqual(items[0]["object_source"], "η")
@@ -529,7 +645,7 @@ class ProtectedObjectTests(unittest.TestCase):
                 offsets = source_glyph_offsets(para)
                 link = {"id": "0:0", "from": [1, 10, 2, 22]}
                 source, items, boundaries = prepare_protected_annotations(
-                    para, [link], fonts=fonts, bb=bb, offsets=offsets
+                    para, [link], fallback_fonts=fonts, bb=bb, offsets=offsets
                 )
                 self.assertEqual(source, "A!")
                 self.assertEqual(boundaries, (0, 1, *([1] * len(projected)), 2))
@@ -562,7 +678,7 @@ class ProtectedObjectTests(unittest.TestCase):
             NS(pdf_formula=original),
         ]
         source, items, _ = prepare_protected_annotations(
-            para, [], fonts=fonts, bb=bb, offsets=offsets
+            para, [], fallback_fonts=fonts, bb=bb, offsets=offsets
         )
         self.assertEqual(source, "A!")
         [item] = [row for row in items if row.get("protected")]
@@ -598,7 +714,9 @@ class ProtectedObjectTests(unittest.TestCase):
     def test_expanded_regions_do_not_duplicate_a_glyph_or_consume_adjacent_prose(self):
         para, chars, fonts, bb = self.paragraph("A´¨!", math_letters="´¨")
         para.unicode = unicodedata.normalize("NFKC", para.unicode)
-        source, items, _ = prepare_protected_annotations(para, [], fonts=fonts, bb=bb)
+        source, items, _ = prepare_protected_annotations(
+            para, [], fallback_fonts=fonts, bb=bb
+        )
         self.assertEqual(source, "A!")
         frozen = [
             char
@@ -633,7 +751,7 @@ class ProtectedObjectTests(unittest.TestCase):
             ),
             self.assertRaisesRegex(ValueError, "synthetic mapping failure"),
         ):
-            prepare_protected_annotations(para, links, fonts=fonts, bb=bb)
+            prepare_protected_annotations(para, links, fallback_fonts=fonts, bb=bb)
         self.assertIs(para.pdf_paragraph_composition, original)
         self.assertEqual(original[0].pdf_line.pdf_character, chars)
         self.assertEqual(links, before)
@@ -642,7 +760,7 @@ class ProtectedObjectTests(unittest.TestCase):
         para, chars, fonts, bb = self.paragraph("|g|<1")
         link = {"id": "math", "from": [0, 10, 5, 22]}
         source, items, _ = prepare_protected_annotations(
-            para, [link], fonts=fonts, bb=bb
+            para, [link], fallback_fonts=fonts, bb=bb
         )
         self.assertEqual(source, "")
         self.assertTrue(items[0]["protected"])
@@ -685,29 +803,21 @@ class ProtectedObjectTests(unittest.TestCase):
                 },
             )
 
-    def test_fillback_recovers_baseline_from_original_prose_not_formula_bottom(self):
-        from wenyi_babeldoc_bridge.protected_objects import (
-            restore_protected_formula_baselines,
-        )
-
+    def test_extraction_freezes_baseline_from_original_prose_not_formula_bottom(self):
         para, chars, fonts, bb = self.paragraph("We use x<1.", math_letters="x")
         chars[9].box.y -= 4
         chars[9].box.y2 -= 4
-        _, items, _ = prepare_protected_annotations(para, [], fonts=fonts, bb=bb)
+        original_boxes = [vars(char.box).copy() for char in chars[7:10]]
+        prepare_protected_annotations(para, [], fallback_fonts=fonts, bb=bb)
         formula = para.pdf_paragraph_composition[-1].pdf_formula
-        original_boxes = [vars(char.box).copy() for char in formula.pdf_character]
-        self.assertEqual(formula.y_offset, 0)
-        restore_protected_formula_baselines(para, items)
         self.assertEqual(formula.y_offset, -4)
         self.assertEqual(
             [vars(char.box) for char in formula.pdf_character], original_boxes
         )
-        restore_protected_formula_baselines(para, items)
-        self.assertEqual(formula.y_offset, -4)
 
     def test_baseline_uses_same_source_line_and_preserves_corner_marks(self):
         from wenyi_babeldoc_bridge.protected_objects import (
-            restore_protected_formula_baselines,
+            restore_legacy_formula_baselines,
         )
 
         para, chars, fonts, bb = self.paragraph("First x<1. More", math_letters="x")
@@ -718,19 +828,18 @@ class ProtectedObjectTests(unittest.TestCase):
             char.box.x2 -= 6
         chars[8].box.y -= 3
         chars[8].box.y2 -= 3
-        _, items, _ = prepare_protected_annotations(para, [], fonts=fonts, bb=bb)
+        _, items, _ = prepare_protected_annotations(
+            para, [], fallback_fonts=fonts, bb=bb
+        )
         formula = para.pdf_paragraph_composition[-1].pdf_formula
-        restore_protected_formula_baselines(para, items)
         self.assertEqual(formula.y_offset, -3)
         formula.is_corner_mark = True
         formula.y_offset = 5
-        restore_protected_formula_baselines(para, items)
+        restore_legacy_formula_baselines(para, items)
         self.assertEqual(formula.y_offset, 5)
 
     def test_baseline_keeps_tall_glyphs_subscripts_and_graphics_together(self):
-        from wenyi_babeldoc_bridge.protected_objects import (
-            restore_protected_formula_baselines,
-        )
+        from wenyi_babeldoc_bridge.annotations import source_glyph_offsets
 
         para, chars, fonts, bb = self.paragraph("Given x+1<2.", math_letters="x")
         chars[6].box.y += 5
@@ -739,46 +848,56 @@ class ProtectedObjectTests(unittest.TestCase):
         chars[8].box.y -= 7
         chars[8].box.y2 -= 7
         chars[8].pdf_style.font_size = 8
-        _, items, _ = prepare_protected_annotations(para, [], fonts=fonts, bb=bb)
-        formula = para.pdf_paragraph_composition[-1].pdf_formula
+        # Rebuild around an existing native object without reconstructing its graphics.
         curve = NS(box=NS(x=6, y=9, x2=9, y2=9), relocation_transform=[])
         form = NS(box=NS(x=6, y=8, x2=9, y2=12))
-        formula.pdf_curve = [curve]
-        formula.pdf_form = [form]
-        frozen = formula.pdf_character[:]
-        restore_protected_formula_baselines(para, items)
+        offsets = source_glyph_offsets(para)
+        para.pdf_paragraph_composition = [
+            NS(
+                pdf_formula=NS(
+                    pdf_character=chars[6:8], pdf_curve=[curve], pdf_form=[form]
+                )
+            ),
+            NS(pdf_line=NS(pdf_character=chars[:6] + chars[8:])),
+        ]
+        prepare_protected_annotations(
+            para, [], fallback_fonts=fonts, bb=bb, offsets=offsets
+        )
+        formula = para.pdf_paragraph_composition[-1].pdf_formula
         self.assertEqual(formula.y_offset, -7)
-        self.assertEqual(formula.pdf_character, frozen)
+        self.assertEqual(formula.pdf_character, chars[6:11])
         self.assertIs(formula.pdf_curve[0], curve)
         self.assertIs(formula.pdf_form[0], form)
 
     def test_baseline_does_not_invent_an_anchor_or_change_legacy_objects(self):
         from wenyi_babeldoc_bridge.protected_objects import (
-            restore_protected_formula_baselines,
+            restore_legacy_formula_baselines,
         )
 
         para, _, fonts, bb = self.paragraph("Given x<1.", math_letters="x")
-        _, items, _ = prepare_protected_annotations(para, [], fonts=fonts, bb=bb)
+        _, items, _ = prepare_protected_annotations(
+            para, [], fallback_fonts=fonts, bb=bb
+        )
         formula = para.pdf_paragraph_composition[-1].pdf_formula
         formula.y_offset = 2
         for char in formula.pdf_character:
             char.box.y += 40
             char.box.y2 += 40
-        restore_protected_formula_baselines(para, items)
+        restore_legacy_formula_baselines(para, items)
         self.assertEqual(formula.y_offset, 2)
         for char in formula.pdf_character:
             char.box.y -= 40
             char.box.y2 -= 40
         [item] = [item for item in items if item.get("protected")]
         item["protected"] = False
-        restore_protected_formula_baselines(para, items)
+        restore_legacy_formula_baselines(para, items)
         self.assertEqual(formula.y_offset, 2)
         item["protected"] = True
         para.vertical = True
-        restore_protected_formula_baselines(para, items)
+        restore_legacy_formula_baselines(para, items)
         self.assertEqual(formula.y_offset, 2)
         para.vertical = False
         para.pdf_paragraph_composition = [para.pdf_paragraph_composition[-1]]
         item["composition_index"] = 0
-        restore_protected_formula_baselines(para, items)
+        restore_legacy_formula_baselines(para, items)
         self.assertEqual(formula.y_offset, 2)

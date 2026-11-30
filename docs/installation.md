@@ -4,19 +4,20 @@
 
 ## Supported dependencies
 
-The bridge supports Python 3.10–3.13 and uses BabelDOC 0.7.1's Rust stages:
+The bridge supports Python 3.11–3.13 and uses BabelDOC 0.8.1's Rust stages:
 
-- `babeldoc==0.7.1`
+- `babeldoc==0.8.1`
 - `pymupdf>=1.26.7,<2`
 
-Platform wheels contain the bridge's PyO3 extension (`cp310-abi3`), so installing
+Platform wheels contain the bridge's PyO3 extension (`cp311-abi3`), so installing
 a matching wheel does not require Rust. CI builds Linux x64, Windows x64, macOS
 Intel and Apple Silicon wheels. Fonts/models remain separate runtime assets.
-The extension links upstream crates at the exact 0.7.1 Git revision, not a moving
+The extension links upstream crates at the exact 0.8.1 Git revision, not a moving
 branch. BabelDOC upgrades require rebuilding and validating the bridge as well.
 
 Both standard installs and Desktop builds stay on PyMuPDF 1.x to retain Intel
-macOS wheels and Python 3.10 compatibility. Within the supported range,
+macOS wheels. A Wenyi client on Python 3.10 can call the bridge running in a
+separate Python 3.11–3.13 environment over HTTP. Within the supported range,
 minor versions are resolved jointly with BabelDOC and Wenyi. Do not upgrade
 BabelDOC or PyMuPDF independently or bypass dependency checks with `--no-deps`.
 Upstream does not maintain a 1.x branch, so this compatibility choice is not a
@@ -121,15 +122,14 @@ Python owns HTTP/session validation, ONNX inference, Unicode classification,
 ambiguous attachment and style decisions, and TOC/list policies. It applies
 native policy results to the original projected glyph and style objects.
 PyMuPDF still handles PDF actions and crop/rotation coordinate transforms.
-Restart checkpoints retain the native alias graph, lazy graphics history, and
-parser page-object map. See [where a layout rule belongs](architecture.md) before
+Restart checkpoints retain the typed styles-and-formulas IR, including its pools
+and parser page-object map. See [where a layout rule belongs](architecture.md) before
 changing glyph ownership or adding a layout repair.
 
-`rust/src/generated.rs` is generated from the unmodified BabelDOC v0.7.1 checkout:
+Regenerate the field readers from the pinned BabelDOC v0.8.1 Git objects:
 
 ```bash
 python scripts/babeldoc_rust_probe/generate_loader.py --source /path/to/BabelDOC --output rust/src/generated.rs
-rustfmt --edition 2024 rust/src/generated.rs
 python scripts/native_materials.py
 ```
 
@@ -151,11 +151,9 @@ sorting. As in Wenyi, `E501` is left to the formatter; the bridge retains its
 existing 88-column formatting. Pyright does not replace these lint checks.
 
 Require zero type errors and warnings. `pyrightconfig.json` reuses Wenyi's
-Python 3.10/Linux/basic settings and diagnostic options, with bridge-local paths
+Linux/basic diagnostic options, targeting Python 3.11, with bridge-local paths
 covering `src`, `tests`, `scripts` and `setup.py`. The native API declarations in
 `src/wenyi_babeldoc_bridge/_native.pyi` must match `rust/src/lib.rs`.
-The upstream IL generator modules are loaded from the explicitly selected
-BabelDOC source checkout, not installed as bridge dependencies.
 
 After activating the source-development environment with the tools above,
 run the repository tests without downloading models. `tests/` also contains

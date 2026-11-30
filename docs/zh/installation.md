@@ -4,18 +4,19 @@
 
 ## 依赖支持范围
 
-bridge 支持 Python 3.10–3.13，使用 BabelDOC 0.7.1 的 Rust 流程：
+bridge 支持 Python 3.11–3.13，使用 BabelDOC 0.8.1 的 Rust 流程：
 
-- `babeldoc==0.7.1`
+- `babeldoc==0.8.1`
 - `pymupdf>=1.26.7,<2`
 
-平台 wheel 包含 bridge 的 PyO3 扩展（`cp310-abi3`），安装匹配的 wheel 无需 Rust。
+平台 wheel 包含 bridge 的 PyO3 扩展（`cp311-abi3`），安装匹配的 wheel 无需 Rust。
 CI 构建 Linux x64、Windows x64、macOS Intel 和 Apple Silicon wheel；
-字体、模型仍是独立运行资源。扩展固定链接 0.7.1 对应 Git 提交的上游 crate，
+字体、模型仍是独立运行资源。扩展固定链接 0.8.1 对应 Git 提交的上游 crate，
 不跟随移动分支；升级 BabelDOC 时必须重新构建并验证 bridge。
 
-普通安装与 Desktop 构建统一保持 PyMuPDF 1.x，以保留 Intel macOS wheel 和
-Python 3.10 兼容性。在支持范围内不锁定小版本，由 BabelDOC 与 Wenyi 共同解析。
+普通安装与 Desktop 构建统一保持 PyMuPDF 1.x，以保留 Intel macOS wheel。
+Python 3.10 的 Wenyi 客户端仍可通过 HTTP 调用独立 Python 3.11–3.13 环境中的 bridge。
+在支持范围内不锁定小版本，由 BabelDOC 与 Wenyi 共同解析。
 不要单独强制升级 BabelDOC 或 PyMuPDF，也不要用 `--no-deps` 绕过依赖检查。
 上游不维护 1.x 分支，这一兼容性选择不代表长期安全支持；更新依赖时仍须审查安全修复。
 
@@ -105,14 +106,13 @@ Unicode 码点偏移，不引入另一套 IL 或快照格式。
 
 Python 负责 HTTP/会话校验、ONNX 推理、Unicode 分类、歧义标记和样式的裁定、
 目录及列表策略，并将原生策略的结果应用到原有投影字形和样式对象。PDF 链接动作和
-裁剪、旋转坐标变换仍由 PyMuPDF 处理。重启快照保留原生别名图、惰性图形历史和
+裁剪、旋转坐标变换仍由 PyMuPDF 处理。重启快照保留样式与公式阶段的强类型 IR、资源池和
 解析器页面对象映射。改变字形归属或新增修框逻辑前，请先查阅[版式规则边界](architecture.md)。
 
-`rust/src/generated.rs` 从未修改的 BabelDOC v0.7.1 源码生成：
+`rust/src/generated.rs` 从 BabelDOC v0.8.1 的固定 Git 对象生成：
 
 ```bash
 python scripts/babeldoc_rust_probe/generate_loader.py --source /path/to/BabelDOC --output rust/src/generated.rs
-rustfmt --edition 2024 rust/src/generated.rs
 python scripts/native_materials.py
 ```
 
@@ -133,10 +133,9 @@ Ruff 显式启用与 Wenyi 一致的 `E/F/W/I` 规则，包括导入排序。
 Pyright 不能代替这些 lint 检查。
 
 类型检查要求零错误、零警告。`pyrightconfig.json` 复用 Wenyi 的
-Python 3.10/Linux/basic 设置和诊断选项，使用 bridge 本地路径覆盖
+Linux/basic 设置和诊断选项，目标为 Python 3.11，使用 bridge 本地路径覆盖
 `src`、`tests`、`scripts` 和 `setup.py`。原生接口声明
 `src/wenyi_babeldoc_bridge/_native.pyi` 必须与 `rust/src/lib.rs` 保持一致。
-上游 IL 生成器模块从明确选择的 BabelDOC 源码目录加载，不作为 bridge 依赖安装。
 
 安装上面的开发依赖并激活环境后，统一从 `tests/` 运行不下载模型的回归。
 这里也包含构建与发布契约；不要再从运行包目录发现测试。

@@ -96,6 +96,32 @@ class FractionRuleTests(unittest.TestCase):
         [match] = self.matches(FractionRules([mask]))
         self.assertIs(match.rule, mask)
 
+    def test_strokes_require_unique_ownership_paint_order_and_a_real_stack(self):
+        stroke = NS(
+            box=NS(x=8, y=13, x2=12, y2=13),
+            xobj_id=0,
+            render_order=21,
+            horizontal_stroke_thickness=0.2,
+        )
+        for changes in (
+            {"horizontal_stroke_thickness": None},
+            {"horizontal_stroke_thickness": 3},
+            {"box": NS(x=8, y=25, x2=12, y2=25)},  # Above, not between the glyphs.
+            {"render_order": 24},
+            {"xobj_id": 1},
+        ):
+            with self.subTest(changes=changes):
+                other = NS(**(vars(stroke) | changes))
+                self.assertFalse(self.matches(FractionRules([], [other])))
+        mask = _form({"IM": True, "W": 1, "H": 1}, b"\0")
+        self.assertFalse(self.matches(FractionRules([mask], [stroke])))
+        page = FractionRules([], [stroke])
+        [owned] = self.matches(page)
+        self.assertIs(owned.rule, stroke)
+        self.assertTrue(owned.is_curve)
+        page.claim([owned])
+        self.assertEqual(page.remaining([stroke]), [])
+
     def test_unknown_or_malformed_images_are_left_alone(self):
         for extra, samples in (
             ({"IM": False}, b"\0"),

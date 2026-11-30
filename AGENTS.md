@@ -8,15 +8,15 @@
 
 - Wenyi 主仓自有代码采用 GPL-3.0-only；两者只能通过 HTTP/JSON/multipart 协议通信。
 - 不要让 Wenyi 主仓 import 本包、BabelDOC 或 pdf2zh，也不要把本仓 AGPL 代码复制进 Wenyi。
-- Python 支持范围为 3.10–3.13；BabelDOC 固定 `==0.7.1`，bridge 的 PyO3 扩展固定链接同一上游 Git 提交的 Rust crate。不依赖 pdf2zh、pdf2zh-next 或 bitstring；PyMuPDF 为 `>=1.26.7,<2`。
+- Python 支持范围为 3.11–3.13；BabelDOC 固定 `==0.8.1`，bridge 的 PyO3 扩展固定链接同一上游 Git 提交的 Rust crate。不依赖 pdf2zh、pdf2zh-next 或 bitstring；PyMuPDF 为 `>=1.26.7,<2`。
 - 包管理和命令执行优先使用 `uv`。用户部署默认在一个 Wenyi 专用虚拟环境中安装 `wenyi-cli` 和本服务，不复用 pdf2zh-next 环境或 Wenyi 源码工作区的开发环境；共用依赖环境不改变独立 HTTP 进程边界，也不改变各组件的许可证义务。
-- 发布版本由 Git 标签通过 `setuptools-scm` 生成，`setuptools-rust` 构建 cp310-abi3 原生扩展；运行时与 API/OpenAPI 版本读取安装包元数据，内部 Cargo 版本不作发行版本。源码构建需要 Rust/Cargo，平台 wheel 安装不需要。可信发布见 `docs/publishing.md`。
+- 发布版本由 Git 标签通过 `setuptools-scm` 生成，`setuptools-rust` 构建 cp311-abi3 原生扩展；运行时与 API/OpenAPI 版本读取安装包元数据，内部 Cargo 版本不作发行版本。源码构建需要 Rust/Cargo，平台 wheel 安装不需要。可信发布见 `docs/publishing.md`。
 
 ## 目录地图
 
 - `src/wenyi_babeldoc_bridge/server.py`：FastAPI 入口、上传文件、内存 session 注册表、错误映射和清理。
 - `src/wenyi_babeldoc_bridge/pipeline.py`：BabelDOC 私有 IL 流程、段落抽取、译文注入、排版和 PDF 生成。
-- `src/wenyi_babeldoc_bridge/native.py`：Python IL 策略投影及原生流程适配；`rust/`：固定上游 crate 的 PyO3 入口、完整图快照恢复和原生排版写出。
+- `src/wenyi_babeldoc_bridge/native.py`：原生流程适配；`ir_projection.py`：强类型 IR 与 Python 策略对象之间的投影；`rust/`：固定上游 crate 的 PyO3 入口、快照恢复和原生排版写出。
 - `src/wenyi_babeldoc_bridge/preservation/`：原生分段之前的版面框策略；阶段边界与新增规则的验证要求见 `docs/zh/architecture.md`。
 - `src/wenyi_babeldoc_bridge/schema.py`：`paragraphs.json` / `translations.json` 的纯数据模型、稳定 ID 与验证函数。
 - `src/wenyi_babeldoc_bridge/smoke_client.py`：通过真实 HTTP 执行 extract → fillback → delete 的冒烟客户端。
@@ -72,7 +72,7 @@ PYTHONPATH=src python -m unittest discover -s tests -p 'test_*.py'
 
 ## 代码与交付风格
 
-- 保持 Python 3.10 兼容，不使用更高版本才支持的语法。
+- 保持 Python 3.11 兼容，不使用更高版本才支持的语法。
 - schema 校验优先写成不依赖 BabelDOC 的纯函数，并补快速确定性单测。
 - 捕获宽泛异常仅限 BabelDOC 兼容降级或 HTTP 错误边界；新增时应保留清晰错误信息，避免伪装成功。
 - 不提交虚拟环境、session、生成 PDF、真实书籍、缓存或调试产物。

@@ -30,6 +30,18 @@ whereas `rows` marks items *inside an existing paragraph*. Keep the [contents
 eligibility and client-visible behavior](api.md#structured-item-rows) in the
 API contract.
 
+## Formula ownership at the checkpoint
+
+Reference text and drawing ownership are separate decisions. For an intact
+native formula, keep its composition and pool ID; deriving `object_source`
+does not justify copying its graphic or recomputing its offsets. A repair
+that adds glyphs or a previously unowned bar creates a new group. Anchor that
+group to the original prose **before** freezing it. Remove a page-level mark
+from the page only after protection succeeds; on failure preserve the original
+paragraph and its page graphics. Restoring or retrying a new session reads
+these decisions, not the layout model. Compatible v3 sessions still use their
+original fillback-time baseline policy and are not rewritten.
+
 ## Regression checks
 
 - Keep automated tests and their helpers in `tests/`, outside the installed

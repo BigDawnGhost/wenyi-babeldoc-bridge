@@ -92,22 +92,19 @@ class NativeGraphTests(unittest.TestCase):
             )
             restored = Document.restore(frozen.read_text())
             self.assertEqual(before, json.loads(restored.native.snapshot()))
-            for invalid in ("aliases", "history", "pages"):
+            for invalid in ("style", "history", "pages"):
                 with self.subTest(invalid=invalid):
                     damaged = json.loads(frozen.read_text())
-                    if invalid == "aliases":
-                        groups = damaged["artifact"]["shared_alias_paths"][
-                            "PdfCharacter"
-                        ]
-                        groups.append(groups[0])
-                        message = "duplicate alias"
+                    ir = damaged["artifact"]["Layout"]
+                    if invalid == "style":
+                        page = ir["pages"][0]
+                        page["ungrouped_characters"][0]["style"] = len(page["styles"])
+                        message = "invalid style reference"
                     elif invalid == "history":
-                        damaged["artifact"]["graphic_state_nodes"] = [
-                            {"ordinal": 0, "parent_ordinal": 0}
-                        ]
-                        message = "invalid graphics-state parent"
+                        ir["graphic_ops"][0]["parent"] = 0
+                        message = "invalid graphic_ops parent"
                     else:
-                        damaged["page_objects"] = []
+                        ir["page_objects"] = []
                         message = "missing the parser page map"
                     with self.assertRaisesRegex(RuntimeError, message):
                         Document.restore(json.dumps(damaged))

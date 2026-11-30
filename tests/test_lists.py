@@ -163,7 +163,7 @@ class ListRowTests(unittest.TestCase):
         source, items, boundaries = prepare_protected_annotations(
             para,
             [],
-            fonts=[NS(font_id="custom", name="UnknownFont")],
+            fallback_fonts=set(),
             bb={"Box": NS, "PdfFormula": NS, "PdfParagraphComposition": NS},
             offsets=offsets,
             fixed_glyphs=structure.markers,
@@ -207,7 +207,7 @@ class ListRowTests(unittest.TestCase):
         source, items, boundaries = prepare_protected_annotations(
             para,
             [],
-            fonts=[],
+            fallback_fonts=set(),
             bb={"Box": NS, "PdfFormula": NS, "PdfParagraphComposition": NS},
             offsets=offsets,
             fixed_glyphs=structure.markers,

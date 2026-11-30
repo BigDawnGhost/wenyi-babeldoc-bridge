@@ -313,18 +313,31 @@ class SessionSnapshotTests(unittest.TestCase):
             session = self._make_session(root)
             with patch(
                 "wenyi_babeldoc_bridge.pipeline._babeldoc_version",
-                return_value="0.6.2",
+                return_value="0.7.1",
             ):
                 persist_session_snapshot(session)
             with (
                 patch(
                     "wenyi_babeldoc_bridge.pipeline._babeldoc_version",
-                    return_value="0.7.1",
+                    return_value="0.8.1",
                 ),
             ):
                 with self.assertRaisesRegex(RuntimeError, "BabelDOC version mismatch"):
                     restore_session(session_id=session.session_id, out_dir=root)
                 self.restore_native.assert_not_called()
+
+    def test_manifest_checks_engine_revision_before_opening_native_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            session = self._make_session(root)
+            persist_session_snapshot(session)
+            path = root / "session.json"
+            manifest = json.loads(path.read_text())
+            manifest["engine_revision"] = "another-engine"
+            path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(RuntimeError, "engine revision mismatch"):
+                restore_session(session_id=session.session_id, out_dir=root)
+            self.restore_native.assert_not_called()
 
     def _configure_fillback(self, session: ExtractSession) -> MagicMock:
         rendered = session.out_dir / "rendered.pdf"

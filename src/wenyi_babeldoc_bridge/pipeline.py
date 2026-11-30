@@ -9,7 +9,7 @@ import os
 import shutil
 import sys
 import tempfile
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -28,15 +28,17 @@ from wenyi_babeldoc_bridge.annotations import (
 from wenyi_babeldoc_bridge.fraction_rules import FractionRules
 from wenyi_babeldoc_bridge.legend_math import fixed_legend_paragraphs
 from wenyi_babeldoc_bridge.math_attachments import (
-    attach_math_marks,
     encoded_math_accents,
+    plan_math_marks,
 )
+from wenyi_babeldoc_bridge.math_fonts import fallback_fonts_by_scope
 from wenyi_babeldoc_bridge.native import can_chain_layout, can_chain_write
 from wenyi_babeldoc_bridge.protected_objects import (
     prepare_protected_annotations,
-    restore_protected_formula_baselines,
+    restore_legacy_formula_baselines,
 )
 from wenyi_babeldoc_bridge.rows import (
+    RowStructure,
     anchor_row_markers,
     capture_rows,
     inject_rows,
@@ -46,16 +48,18 @@ from wenyi_babeldoc_bridge.rows import (
     validate_target_rows,
 )
 from wenyi_babeldoc_bridge.schema import (
-    is_debug_overlay_paragraph as _is_debug_overlay_paragraph,
-)
-from wenyi_babeldoc_bridge.schema import (
+    ParagraphUnit,
     is_numeric_text,
     is_passthrough_paragraph,
     is_translatable_paragraph,
     make_paragraph_id,
 )
+from wenyi_babeldoc_bridge.schema import (
+    is_debug_overlay_paragraph as _is_debug_overlay_paragraph,
+)
 
-SESSION_SNAPSHOT_SCHEMA = "wenyi-babeldoc-session/v2"
+SESSION_SNAPSHOT_SCHEMA = "wenyi-babeldoc-session/v4"
+_LEGACY_BASELINE_SCHEMA = "wenyi-babeldoc-session/v3"
 SESSION_MANIFEST_NAME = "session.json"
 SESSION_IL_NAME = "styles_and_formulas.native.json.gz"
 SESSION_MEDIABOX_NAME = "mediabox.json"
@@ -63,8 +67,8 @@ logger = logging.getLogger(__name__)
 
 
 def require_babeldoc() -> dict[str, Any]:
-    if _babeldoc_version() != "0.7.1":
-        raise RuntimeError("This bridge requires BabelDOC 0.7.1; reinstall the bridge")
+    if _babeldoc_version() != "0.8.1":
+        raise RuntimeError("This bridge requires BabelDOC 0.8.1; reinstall the bridge")
     try:
         # Initialize high_level before the IL helpers to avoid circular imports.
         from babeldoc.docvision.doclayout import DocLayoutModel
@@ -160,6 +164,7 @@ class ExtractSession:
     snapshot_sha256: str
     restored: bool = False
     preserved_paragraph_ids: tuple[str, ...] = ()
+    legacy_formula_baselines: bool = False
 
 
 def _babeldoc_version() -> str:
@@ -255,7 +260,7 @@ def _build_translation_config(
         pages=pages_spec,
         no_dual=True,
         watermark_output_mode=bb["WatermarkOutputMode"].NoWatermark,
-        skip_scanned_detection=True,
+        ocr_mode="off",
         auto_extract_glossary=False,
         only_include_translated_page=True,
     )
@@ -266,6 +271,8 @@ def _build_translation_config(
 
 def persist_session_snapshot(session: ExtractSession) -> None:
     """Atomically publish the immutable IL and metadata needed after restart."""
+    from wenyi_babeldoc_bridge import _native
+
     if session.docs is None:
         raise RuntimeError("cannot snapshot a session without IL")
 
@@ -297,6 +304,7 @@ def persist_session_snapshot(session: ExtractSession) -> None:
         "session_id": session.session_id,
         "pages_spec": session.pages_spec,
         "babeldoc_version": _babeldoc_version(),
+        "engine_revision": _native.BABELDOC_REVISION,
         "preserved_paragraph_ids": list(session.preserved_paragraph_ids),
         "python_version": f"{sys.version_info.major}.{sys.version_info.minor}",
         "files": files,
@@ -412,6 +420,7 @@ def restore_session_with_docs(
     *, session_id: str, out_dir: Path
 ) -> tuple[ExtractSession, Any]:
     """Return metadata and the validated graph separately; only cache metadata."""
+    from wenyi_babeldoc_bridge import _native
     from wenyi_babeldoc_bridge.schema import ParagraphDocument  # type: ignore
 
     out_dir = out_dir.resolve()
@@ -424,9 +433,9 @@ def restore_session_with_docs(
         raise FileNotFoundError(f"durable session not found: {session_id}")
 
     payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if (
-        not isinstance(payload, dict)
-        or payload.get("schema") != SESSION_SNAPSHOT_SCHEMA
+    if not isinstance(payload, dict) or payload.get("schema") not in (
+        SESSION_SNAPSHOT_SCHEMA,
+        _LEGACY_BASELINE_SCHEMA,
     ):
         raise RuntimeError("unsupported session snapshot schema; extract the PDF again")
     if payload.get("session_id") != session_id:
@@ -439,8 +448,11 @@ def restore_session_with_docs(
     if payload.get("babeldoc_version") != _babeldoc_version():
         raise RuntimeError(
             "session BabelDOC version mismatch: "
-            f"snapshot={payload.get('babeldoc_version')}, current={_babeldoc_version()}"
+            f"snapshot={payload.get('babeldoc_version')}, current={_babeldoc_version()}; "
+            "extract the PDF again"
         )
+    if payload.get("engine_revision") != _native.BABELDOC_REVISION:
+        raise RuntimeError("session engine revision mismatch; extract the PDF again")
     current_python = f"{sys.version_info.major}.{sys.version_info.minor}"
     if payload.get("python_version") != current_python:
         raise RuntimeError(
@@ -499,6 +511,7 @@ def restore_session_with_docs(
         snapshot_sha256=hashes["il_snapshot"],
         restored=True,
         preserved_paragraph_ids=tuple(preserved_ids),
+        legacy_formula_baselines=payload["schema"] == _LEGACY_BASELINE_SCHEMA,
     )
     try:
         docs = load_session_docs(session)
@@ -529,6 +542,81 @@ def _record_preserved_paragraph(
         stage,
         error,
     )
+
+
+def _protect_page(
+    page: Any,
+    units: list[ParagraphUnit],
+    *,
+    bb: dict[str, Any],
+    offsets: dict[int, dict[int, tuple[int, int]]],
+    structures: dict[int, RowStructure],
+    links: list[dict[str, Any]],
+    encoded_accents: dict[int, dict[int, str]],
+    preserved_ids: set[str],
+    warnings: list[dict[str, str]],
+) -> None:
+    """Commit only successful repairs; never move a glyph between pages."""
+    fonts = fallback_fonts_by_scope(page)
+    repairs = plan_math_marks(
+        page,
+        offsets,
+        fallback_fonts=fonts,
+        encoded_accents=encoded_accents,
+        excluded={i for i, structure in structures.items() if structure.rows},
+    )
+    bars = FractionRules(page.pdf_form, getattr(page, "pdf_curve", ()))
+    transferred: set[int] = set()
+    for unit in units:
+        para = page.pdf_paragraph[unit.index]
+        repair = repairs.get(unit.index)
+        mapping = offsets[unit.index]
+        structure = structures[unit.index]
+        try:
+            with (
+                repair.projected(para, mapping, bb, transferred)
+                if repair
+                else nullcontext((para, mapping))
+            ) as (candidate, mapped):
+                source, unit.annotations, boundaries = prepare_protected_annotations(
+                    candidate,
+                    links,
+                    fallback_fonts=fonts.get(getattr(para, "xobj_id", 0), set()),
+                    bb=bb,
+                    offsets=mapped,
+                    attachments=repair.pairs if repair else (),
+                    fixed_glyphs=structure.markers,
+                    fraction_rules=bars,
+                )
+        except ValueError as error:
+            preserved_ids.add(unit.id)
+            _record_preserved_paragraph(warnings, unit.id, "object_protection", error)
+            continue
+        if source != para.unicode:
+            # Recovery checks the complete spelling, not just the editable prose.
+            unit.original_source = para.unicode
+        unit.source = source
+        if structure.rows:
+            try:
+                rows = remap_source_rows(source, structure.rows, boundaries)
+                items = unit.annotations
+                if structure.markers:
+                    items = anchor_row_markers(para, items, rows, structure.markers)
+                items = partition_row_annotations(items, rows)
+            except ValueError as error:
+                logger.info(
+                    "Structured rows are ambiguous after object protection; "
+                    "keep paragraph %s: %s",
+                    unit.id,
+                    error,
+                )
+            else:
+                unit.rows, unit.annotations = rows, items
+    if transferred:
+        page.pdf_character = [c for c in page.pdf_character if id(c) not in transferred]
+    page.pdf_form = bars.remaining(page.pdf_form)
+    if getattr(page, "pdf_curve", None):
+        page.pdf_curve = bars.remaining(page.pdf_curve)
 
 
 def extract_to_session(
@@ -617,22 +705,6 @@ def extract_to_session(
             structures[index] = capture_rows(para, mapping)
     bb["StylesAndFormulas"](cfg).process(docs)
 
-    pages_by_number = {int(page.page_number): page for page in docs.page}
-    attachments = {
-        number: attach_math_marks(
-            page,
-            source_offsets[number],
-            bb=bb,
-            encoded_accents=encoded_accents,
-            excluded={
-                index
-                for index, structure in row_structures[number].items()
-                if structure.rows
-            },
-        )
-        for number, page in pages_by_number.items()
-    }
-
     styles_path = out_dir / "styles_and_formulas.json"
     if _debug_enabled():
         bb["XMLConverter"]().write_json(docs.document, str(styles_path))
@@ -641,54 +713,26 @@ def extract_to_session(
     )
     paragraphs.links = links
     links_by_page: dict[int, list[dict[str, Any]]] = {}
-    fraction_rules = {
-        number: FractionRules(page.pdf_form) for number, page in pages_by_number.items()
-    }
     for link in links:
         links_by_page.setdefault(link["page"], []).append(link)
+    units_by_page: dict[int, list[ParagraphUnit]] = {}
     for unit in paragraphs.paragraphs:
-        if unit.id in preserved_ids:
-            continue
-        para = pages_by_number[unit.page].pdf_paragraph[unit.index]
-        try:
-            source, unit.annotations, boundaries = prepare_protected_annotations(
-                para,
-                links_by_page.get(unit.page, []),
-                fonts=pages_by_number[unit.page].pdf_font,
+        if unit.id not in preserved_ids:
+            units_by_page.setdefault(unit.page, []).append(unit)
+    for page in docs.page:
+        number = int(page.page_number)
+        if units := units_by_page.get(number):
+            _protect_page(
+                page,
+                units,
                 bb=bb,
-                offsets=source_offsets[unit.page][unit.index],
-                attachments=attachments[unit.page].get(unit.index, ()),
-                fixed_glyphs=row_structures[unit.page][unit.index].markers,
-                fraction_rules=fraction_rules[unit.page],
+                offsets=source_offsets[number],
+                structures=row_structures[number],
+                links=links_by_page.get(number, []),
+                encoded_accents=encoded_accents,
+                preserved_ids=preserved_ids,
+                warnings=warnings,
             )
-        except ValueError as error:
-            preserved_ids.add(unit.id)
-            _record_preserved_paragraph(warnings, unit.id, "object_protection", error)
-            continue
-        if source != unit.source:
-            # Editable prose omits formulas; annotations carry read-only references.
-            # Keep the full source internally for frozen-graph recovery validation.
-            unit.original_source, unit.source = unit.source, source
-        rows = row_structures[unit.page][unit.index].rows
-        if rows:
-            try:
-                rows = remap_source_rows(source, rows, boundaries)
-                items = unit.annotations
-                markers = row_structures[unit.page][unit.index].markers
-                if markers:
-                    items = anchor_row_markers(para, items, rows, markers)
-                items = partition_row_annotations(items, rows)
-            except ValueError as error:
-                logger.info(
-                    "Structured rows are ambiguous after object protection; "
-                    "keep paragraph %s: %s",
-                    unit.id,
-                    error,
-                )
-            else:
-                unit.rows, unit.annotations = rows, items
-    for number, page in pages_by_number.items():
-        page.pdf_form = fraction_rules[number].remaining(page.pdf_form)
     # A formula-only paragraph has no translatable prose. Keep its frozen IL,
     # like display equations already omitted by the native paragraph selector.
     # Original paragraph positions/IDs are never renumbered.
@@ -951,6 +995,7 @@ def fillback_session(
     split_paragraphs = 0
     split_groups = []
     render_plans = []
+    record_origin = getattr(docs, "record_translation", None)
     for page in docs.page:
         # Build replacements against original indices, then apply in reverse.
         replacements: list[tuple[int, list]] = []
@@ -960,7 +1005,8 @@ def fillback_session(
                 continue
             zh = translations[pid]
             unit = units[pid]
-            restore_protected_formula_baselines(para, unit.annotations)
+            if session.legacy_formula_baselines:
+                restore_legacy_formula_baselines(para, unit.annotations)
             if unit.rows:
                 new_paras, plans = inject_rows(
                     bb,
@@ -981,6 +1027,8 @@ def fillback_session(
                 new_paras = [para]
             else:
                 new_paras = inject_paragraph_translation(bb, para, zh)
+            if record_origin is not None:
+                record_origin(int(page.page_number), para, new_paras)
             replacements.append((index, new_paras))
             pending_ids.remove(pid)
             injected += 1

@@ -1,141 +1,232 @@
-//! Reconstruct the pinned upstream graph, including aliases and lazy instructions.
-use babeldoc_ir_core::*;
-use serde::de::DeserializeOwned;
+//! Reconstitute the pinned upstream IR using public, typed constructors. Pools
+//! are rebuilt in ordinal order, including entries not visible to Python policy.
+use crate::Result;
+use babeldoc_ir::*;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::num::NonZeroUsize;
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-fn scalar<T: DeserializeOwned>(value: &Value) -> Result<T> {
-    Ok(serde_json::from_value(value.clone())?)
+pub trait Decode: Sized {
+    fn decode(value: &Value) -> Result<Self>;
 }
-
-struct Loader {
-    table: Table,
-    history: History,
-    history_len: usize,
-    aliases: HashMap<String, String>,
-    loaded: HashMap<String, Edge>,
-}
-
-impl Loader {
-    fn edge(&mut self, kind: &str, value: &Value, path: &str) -> Result<Edge> {
-        let key = self.aliases.get(path).cloned();
-        if let Some(edge) = key.as_ref().and_then(|key| self.loaded.get(key)) {
-            return Ok(edge.share());
-        }
-        let data = self.data(kind, value, path)?;
-        let edge = self.table.attach(Node::new(data));
-        if let Some(key) = key {
-            self.loaded.insert(key, edge.share());
-        }
-        Ok(edge)
-    }
-
-    fn optional(&mut self, kind: &str, value: &Value, path: &str) -> Result<Option<Edge>> {
-        if value.is_null() {
-            Ok(None)
-        } else {
-            Ok(Some(self.edge(kind, value, path)?))
-        }
-    }
-
-    fn many(&mut self, kind: &str, value: &Value, path: &str) -> Result<Vec<Edge>> {
+fn field<T: Decode>(value: &Value, name: &str) -> Result<T> {
+    T::decode(
         value
-            .as_array()
-            .ok_or("expected an IL array")?
+            .get(name)
+            .ok_or_else(|| format!("missing IR field {name}"))?,
+    )
+}
+macro_rules! primitive {
+    ($($t:ty),*) => {$(impl Decode for $t {
+        fn decode(v: &Value) -> Result<Self> { Ok(serde_json::from_value(v.clone())?) }
+    })*};
+}
+primitive!(
+    u8,
+    u32,
+    usize,
+    i64,
+    bool,
+    f64,
+    String,
+    NonZeroUsize,
+    [u8; 3],
+    [f64; 4],
+    [f64; 6]
+);
+impl<T: Decode> Decode for Vec<T> {
+    fn decode(v: &Value) -> Result<Self> {
+        v.as_array()
+            .ok_or("expected IR array")?
             .iter()
-            .enumerate()
-            .map(|(index, item)| self.edge(kind, item, &format!("{path}[{index}]")))
+            .map(T::decode)
             .collect()
     }
-
-    fn instructions(&self, value: &Value) -> Result<Option<Instructions>> {
-        if value.is_null() {
-            return Ok(None);
-        }
-        if let Some(text) = value.as_str() {
-            return Ok(Some(Instructions::Materialized(text.into())));
-        }
-        if value["kind"] != "view" {
-            return Err("unknown graphics-state instruction kind".into());
-        }
-        let tail: Option<usize> = scalar(&value["tail_ref"])?;
-        if tail.is_some_and(|index| index >= self.history_len) {
-            return Err("invalid graphics-state history reference".into());
-        }
-        Ok(Some(Instructions::View(InstructionView {
-            tail,
-            latest_versions: scalar(&value["latest_versions"])?,
-            include_clipping: scalar(&value["include_clipping"])?,
-            suffix_parts: scalar(&value["suffix_parts"])?,
-        })))
+}
+impl<T: Decode> Decode for Option<T> {
+    fn decode(v: &Value) -> Result<Self> {
+        (!v.is_null()).then(|| T::decode(v)).transpose()
     }
 }
-
+impl<A: Decode, B: Decode> Decode for (A, B) {
+    fn decode(v: &Value) -> Result<Self> {
+        let [a, b] = v.as_array().ok_or("expected IR pair")?.as_slice() else {
+            return Err("expected IR pair".into());
+        };
+        Ok((A::decode(a)?, B::decode(b)?))
+    }
+}
+impl<T: Decode, I> Decode for AppendOnlyPool<T, I> {
+    fn decode(v: &Value) -> Result<Self> {
+        Ok(Self::from_vec(Vec::decode(v)?))
+    }
+}
+impl Decode for StylePool {
+    fn decode(v: &Value) -> Result<Self> {
+        Ok(Self::from_vec(Vec::decode(v)?))
+    }
+}
+impl Decode for FormulaReport {
+    fn decode(v: &Value) -> Result<Self> {
+        let entries = Vec::<(FormulaId, FormulaDisposition)>::decode(v)?;
+        let ids: Vec<_> = entries.iter().map(|p| p.0).collect();
+        Ok(Self::try_new(ids, entries)?)
+    }
+}
+macro_rules! newtype {
+    ($t:ident) => {
+        impl Decode for $t {
+            fn decode(v: &Value) -> Result<Self> {
+                Ok(Self(Decode::decode(v)?))
+            }
+        }
+    };
+}
+macro_rules! object {
+    ($t:ident($($f:ident),*)) => {impl Decode for $t {
+        fn decode(v: &Value) -> Result<Self> { Ok(Self::new($(field(v,stringify!($f))?),*)) }
+    }};
+}
+macro_rules! record {
+    ($t:ident {$($f:ident),*}) => {impl Decode for $t {
+        fn decode(v: &Value) -> Result<Self> { Ok(Self { $($f: field(v,stringify!($f))?),* }) }
+    }};
+}
+macro_rules! variants {
+    ($t:ident {$($tag:ident $(($inner:ident))? $({$($f:ident),*})?),*}) => {
+        impl Decode for $t {
+            fn decode(v: &Value) -> Result<Self> {
+                let (name, payload) = if let Some(name) = v.as_str() {
+                    (name, &Value::Null)
+                } else {
+                    let map = v.as_object().filter(|m| m.len()==1).ok_or("invalid IR variant")?;
+                    let (name,v) = map.iter().next().unwrap();
+                    (name.as_str(),v)
+                };
+                let _ = payload;
+                Ok(match name {
+                    $(stringify!($tag) => Self::$tag $(({let $inner = Decode::decode(payload)?; $inner}))?
+                        $({ $($f: field(payload,stringify!($f))?),* })?,)*
+                    _ => return Err(format!("unknown {} variant {name}", stringify!($t)).into()),
+                })
+            }
+        }
+    };
+}
+variants!(FormulaDisposition { Retained { occurrences }, Lost { reason } });
 include!("generated.rs");
 
-pub fn restore(artifact: &Value, strict: bool) -> Result<Document> {
-    if artifact["schema_version"] != 1 {
-        return Err("unsupported upstream artifact schema".into());
+// The bridge supplies an already aligned translation, not an LLM reply. Use
+// upstream's formula/outcome bookkeeping with the actual source and output.
+impl Decode for TranslationParagraph {
+    fn decode(v: &Value) -> Result<Self> {
+        use babeldoc_pipeline_stages::translation::ordinary::{
+            build_skipped_translation_outcome, build_translated_outcome,
+        };
+        let original: Vec<StylesAndFormulasParagraphContent> = field(v, "source_content")?;
+        let content = field::<Vec<TranslationParagraphContent>>(v, "content")?;
+        let translated = field::<bool>(v, "edited")?;
+        let outcome = if translated {
+            build_translated_outcome(&original, &content, TranslationPath::Ordinary)
+        } else {
+            build_skipped_translation_outcome(&original, SkipTranslationReason::SkipTranslationFlag)
+        };
+        Ok(Self::new(
+            field(v, "id")?,
+            field(v, "origin")?,
+            field(v, "bounding_box")?,
+            field(v, "style")?,
+            content,
+            if translated {
+                field(v, "source_content")?
+            } else {
+                vec![]
+            },
+            field(v, "scope")?,
+            field(v, "unicode")?,
+            field(v, "vertical")?,
+            field(v, "first_line_indent")?,
+            field(v, "render_order")?,
+            field(v, "ocr_state")?,
+            field(v, "bg_rgb")?,
+            outcome,
+        ))
     }
-    let mut loader = Loader {
-        table: Table::default(),
-        history: History::default(),
-        history_len: 0,
-        aliases: HashMap::new(),
-        loaded: HashMap::new(),
-    };
-    for groups in artifact["shared_alias_paths"]
-        .as_object()
-        .ok_or("missing alias groups")?
-        .values()
-    {
-        for paths in groups.as_array().ok_or("invalid alias groups")? {
-            let paths: Vec<String> = scalar(paths)?;
-            let key = paths.first().ok_or("empty alias group")?;
-            for path in &paths {
-                if loader.aliases.insert(path.clone(), key.clone()).is_some() {
-                    return Err("duplicate alias path".into());
+}
+fn check_index(index: &Value, pool: &Value, label: &str) -> Result<()> {
+    let len = pool.as_array().ok_or("missing IR pool")?.len();
+    if !usize::decode(index).is_ok_and(|i| i < len) {
+        return Err(format!("invalid {label} reference").into());
+    }
+    Ok(())
+}
+
+/// Only follow containers that can carry references, never inline image bytes.
+fn check_page_refs(v: &Value, page: &Value, doc: &Value) -> Result<()> {
+    match v {
+        Value::Array(items) => {
+            for item in items {
+                check_page_refs(item, page, doc)?;
+            }
+        }
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                match name.as_str() {
+                    "style" if !value.is_null() => check_index(value, &page["styles"], "style")?,
+                    "Formula" => check_index(&value["id"], &page["formulas"], "formula")?,
+                    "graphic_state" => check_index(value, &doc["graphic_states"], "graphic state")?,
+                    "clip" if !value.is_null() => check_index(value, &doc["clips"], "clip")?,
+                    "ctm" => check_index(value, &doc["curve_ctms"], "curve CTM")?,
+                    "fonts" => {
+                        for id in value.as_array().ok_or("invalid font list")? {
+                            check_index(id, &doc["fonts"], "font")?;
+                        }
+                    }
+                    "payload" | "kind" => (),
+                    _ => check_page_refs(value, page, doc)?,
                 }
             }
         }
+        _ => (),
     }
-    for (index, record) in artifact["graphic_state_nodes"]
+    Ok(())
+}
+
+/// Reject invalid pool references and cycles before the engine follows them.
+pub fn validate(doc: &Value) -> Result<()> {
+    let map = doc["page_objects"]
         .as_array()
-        .ok_or("missing graphics-state history")?
-        .iter()
-        .enumerate()
+        .filter(|a| !a.is_empty())
+        .ok_or("missing the parser page map")?;
+    let mut seen = std::collections::HashSet::new();
+    for page in doc["pages"].as_array().ok_or("missing IR pages")? {
+        let number: usize = field(page, "page_number")?;
+        if !seen.insert(number) || map.get(number) != Some(&page["page_object_id"]) {
+            return Err("invalid page identity".into());
+        }
+        check_page_refs(page, page, doc)?;
+    }
+    for state in doc["graphic_states"]
+        .as_array()
+        .ok_or("missing graphics states")?
     {
-        if record["ordinal"].as_u64() != Some(index as u64) {
-            return Err("non-sequential graphics-state history".into());
+        let tail = &state["Chain"]["tail"];
+        if !tail.is_null() {
+            check_index(tail, &doc["graphic_ops"], "graphic op")?;
         }
-        let parent: Option<usize> = scalar(&record["parent_ordinal"])?;
-        if parent.is_some_and(|parent| parent >= index) {
-            return Err("invalid graphics-state parent".into());
-        }
-        let arg = if let Some(text) = record["arg"].as_str() {
-            HistoryArg::Text(text.into())
-        } else {
-            HistoryArg::CtmAware {
-                value: scalar(&record["arg"]["value"])?,
-                ctm: scalar(&record["arg"]["ctm"])?,
+    }
+    for name in ["graphic_ops", "clips"] {
+        for (i, entry) in doc[name]
+            .as_array()
+            .ok_or("missing IR pool")?
+            .iter()
+            .enumerate()
+        {
+            if let Some(parent) = field::<Option<usize>>(entry, "parent")?
+                && parent >= i
+            {
+                return Err(format!("invalid {name} parent").into());
             }
-        };
-        loader.history.push(HistoryNode {
-            parent,
-            op: scalar(&record["op"])?,
-            arg,
-            replace_key: scalar(&record["replace_key"])?,
-            version: scalar(&record["version"])?,
-            length: scalar(&record["length"])?,
-        });
-        loader.history_len += 1;
+        }
     }
-    let root = loader.data("Document", &artifact["document"], "$")?;
-    let document = Document::from_parts(Node::new(root), loader.table, loader.history)?;
-    if strict && document.artifact()? != *artifact {
-        return Err("snapshot changed IL, aliases, or graphics-state history".into());
-    }
-    Ok(document)
+    Ok(())
 }

@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-def make_unknown_list_pdf():
+def make_unknown_list_pdf(render_mode=0):
     import pymupdf
 
     with pymupdf.open() as doc:
@@ -50,7 +50,7 @@ def make_unknown_list_pdf():
         doc.update_stream(
             stream,
             b" ".join(
-                f"q BT /Mark 12 Tf 1 0 0 1 64 {792 - 100 - index * 28} Tm "
+                f"q BT /Mark 12 Tf {render_mode} Tr 1 0 0 1 64 {792 - 100 - index * 28} Tm "
                 f"<17> Tj ET Q".encode()
                 for index in range(3)
             ),
@@ -104,6 +104,20 @@ class ListIntegrationTests(unittest.TestCase):
             ),
             TestClient(server.app) as client,
         ):
+            for mode in (3, 7):
+                with self.subTest(invisible_marker_mode=mode):
+                    reply = client.post(
+                        "/extract",
+                        files={"file": ("invisible.pdf", make_unknown_list_pdf(mode))},
+                    )
+                    self.assertEqual(reply.status_code, 200, reply.text)
+                    data = reply.json()
+                    [prose] = data["paragraphs"]["paragraphs"]
+                    self.assertIn("ordinary prose", prose["source"])
+                    self.assertFalse(prose["rows"])
+                    self.assertEqual(
+                        client.delete(f"/session/{data['session_id']}").status_code, 200
+                    )
             pdf_bytes = make_unknown_list_pdf()
             with pymupdf.open(stream=pdf_bytes, filetype="pdf") as source:
                 original_gids = [
