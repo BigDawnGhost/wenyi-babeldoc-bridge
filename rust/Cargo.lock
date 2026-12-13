@@ -52,7 +52,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 [[package]]
 name = "babeldoc-font-core"
 version = "0.1.0"
-source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43"
+source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd"
 dependencies = [
  "sha3",
  "skrifa",
@@ -61,7 +61,7 @@ dependencies = [
 [[package]]
 name = "babeldoc-ir"
 version = "0.1.0"
-source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43"
+source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd"
 dependencies = [
  "serde",
 ]
@@ -69,7 +69,7 @@ dependencies = [
 [[package]]
 name = "babeldoc-parser-core"
 version = "0.1.0"
-source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43"
+source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd"
 dependencies = [
  "babeldoc-ir",
  "freetype-rs",
@@ -85,7 +85,7 @@ dependencies = [
 [[package]]
 name = "babeldoc-pipeline-stages"
 version = "0.1.0"
-source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43"
+source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd"
 dependencies = [
  "aho-corasick",
  "babeldoc-font-core",
@@ -102,7 +102,7 @@ dependencies = [
 [[package]]
 name = "babeldoc-writer-core"
 version = "0.1.0"
-source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43"
+source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd"
 dependencies = [
  "babeldoc-font-core",
  "babeldoc-ir",
@@ -519,7 +519,7 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 [[package]]
 name = "lopdf"
 version = "0.45.0"
-source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43"
+source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd"
 dependencies = [
  "aes",
  "bitflags",
@@ -769,7 +769,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 [[package]]
 name = "rtree_compat"
 version = "0.1.0"
-source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43"
+source = "git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd"
 
 [[package]]
 name = "rustc-hash"

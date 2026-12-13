@@ -9,7 +9,7 @@ import re
 import subprocess
 from pathlib import Path
 
-REV = "082cfd5b71eb6372a303dc692102314b7d9f5d43"
+REV = "9db85baad07e55dfd896f7b55507f9099925c9dd"
 STAGES = (
     "LayoutParser",
     "StylesAndFormulas",
@@ -29,7 +29,7 @@ def generate(source: Path, destination: Path) -> None:
 
     schema = read("generated")
     pools = read("pools")
-    lines = ["// Generated from BabelDOC v0.8.1; do not edit."]
+    lines = ["// Generated from BabelDOC v0.8.2; do not edit."]
     for name in re.findall(r"^pub struct (\w+)\(pub \w+\);", schema, re.M):
         lines.append(f"newtype!({name});")
     for kind, name, body in re.findall(

@@ -4,15 +4,15 @@
 
 ## Supported dependencies
 
-The bridge supports Python 3.11–3.13 and uses BabelDOC 0.8.1's Rust stages:
+The bridge supports Python 3.11–3.13 and uses BabelDOC 0.8.2's Rust stages:
 
-- `babeldoc==0.8.1`
+- `babeldoc==0.8.2`
 - `pymupdf>=1.26.7,<2`
 
 Platform wheels contain the bridge's PyO3 extension (`cp311-abi3`), so installing
 a matching wheel does not require Rust. CI builds Linux x64, Windows x64, macOS
 Intel and Apple Silicon wheels. Fonts/models remain separate runtime assets.
-The extension links upstream crates at the exact 0.8.1 Git revision, not a moving
+The extension links upstream crates at the exact 0.8.2 Git revision, not a moving
 branch. BabelDOC upgrades require rebuilding and validating the bridge as well.
 
 Both standard installs and Desktop builds stay on PyMuPDF 1.x to retain Intel
@@ -126,7 +126,7 @@ Restart checkpoints retain the typed styles-and-formulas IR, including its pools
 and parser page-object map. See [where a layout rule belongs](architecture.md) before
 changing glyph ownership or adding a layout repair.
 
-Regenerate the field readers from the pinned BabelDOC v0.8.1 Git objects:
+Regenerate the field readers from the pinned BabelDOC v0.8.2 Git objects:
 
 ```bash
 python scripts/babeldoc_rust_probe/generate_loader.py --source /path/to/BabelDOC --output rust/src/generated.rs

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -206,7 +207,11 @@ class SessionSnapshotTests(unittest.TestCase):
                     error = "Python version mismatch"
                 elif reason in ("working_pdf", "il_snapshot"):
                     (root / manifest["files"][reason]).write_bytes(b"tampered")
-                    error = f"checksum mismatch: {reason}"
+                    error = (
+                        "session snapshot checksum mismatch: working_pdf"
+                        if reason == "working_pdf"
+                        else "session IL snapshot checksum mismatch"
+                    )
                 else:
                     units = session.paragraphs
                     units.paragraphs[0].source = "Wrong paragraph with a valid checksum"
@@ -233,11 +238,63 @@ class SessionSnapshotTests(unittest.TestCase):
                                 "/fillback", json={"session_id": session.session_id}
                             ),
                         ):
-                            self.assertEqual(response.status_code, 500)
+                            self.assertEqual(response.status_code, 410)
                             detail = response.json()["detail"]
-                            self.assertIn("session restore failed:", detail)
+                            self.assertIn("session cannot be used:", detail)
                             self.assertIn(error, detail)
                         self.assertNotIn(session.session_id, server._SESSIONS)
+
+    def test_files_removed_under_a_running_service_need_a_new_extraction(self):
+        for removed, status in (("il_snapshot", 410), ("directory", 404)):
+            with (
+                self.subTest(removed=removed),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                base = Path(directory)
+                root = base / ("a" * 32)
+                root.mkdir()
+                session = self._make_session(root)
+                persist_session_snapshot(session)
+                session.docs = None
+                if removed == "directory":
+                    shutil.rmtree(root)
+                else:
+                    (root / SESSION_IL_NAME).unlink()
+                sessions = {session.session_id: session}
+                with (
+                    patch.object(server, "_BASE", base),
+                    patch.object(server, "_SESSIONS", sessions),
+                    TestClient(server.app) as client,
+                ):
+                    response = client.post(
+                        "/fillback",
+                        json={
+                            "session_id": session.session_id,
+                            "translations": {"0:0": "Translated."},
+                        },
+                    )
+                    self.assertEqual(response.status_code, status, response.text)
+
+    def test_a_broken_installation_does_not_condemn_the_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            root = base / ("a" * 32)
+            root.mkdir()
+            session = self._make_session(root)
+            persist_session_snapshot(session)
+            with (
+                patch.object(server, "_BASE", base),
+                patch.object(server, "_SESSIONS", {}),
+                patch.object(
+                    pipeline, "require_babeldoc", side_effect=RuntimeError("missing")
+                ),
+                TestClient(server.app) as client,
+            ):
+                response = client.get(f"/session/{session.session_id}")
+                self.assertEqual(response.status_code, 500)
+                self.assertEqual(
+                    response.json()["detail"], "session load failed: missing"
+                )
 
     def test_restore_keeps_explicitly_preserved_paragraphs_without_renumbering(self):
         for all_preserved in (False, True):
@@ -313,13 +370,13 @@ class SessionSnapshotTests(unittest.TestCase):
             session = self._make_session(root)
             with patch(
                 "wenyi_babeldoc_bridge.pipeline._babeldoc_version",
-                return_value="0.7.1",
+                return_value="0.8.1",
             ):
                 persist_session_snapshot(session)
             with (
                 patch(
                     "wenyi_babeldoc_bridge.pipeline._babeldoc_version",
-                    return_value="0.8.1",
+                    return_value="0.8.2",
                 ),
             ):
                 with self.assertRaisesRegex(RuntimeError, "BabelDOC version mismatch"):

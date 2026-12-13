@@ -12,6 +12,9 @@
   详见 [Desktop 插件](desktop.md)。
 - **CLI 或手动部署：**将 `wenyi-cli` 和 `wenyi-babeldoc-bridge` 安装到同一个专用
   Python 环境，再单独启动 bridge 的 HTTP 进程。详见[安装与开发](installation.md)。
+- **Python 程序：**以同样方式启动 bridge，再把 `wy.PdfBridge()` 传给 Wenyi SDK。
+  详见其文档中的 [PDF 文件](https://bigdawnghost.github.io/wenyi/zh/sdk/manual/pdf)。
+  其他语言的程序可以直接使用 [HTTP API](api.md)。
 
 BabelDOC 是版式内核；PDF2zh 和 PDF2zh Next 是独立前端，不是本桥必需的依赖。
 

@@ -67,8 +67,8 @@ logger = logging.getLogger(__name__)
 
 
 def require_babeldoc() -> dict[str, Any]:
-    if _babeldoc_version() != "0.8.1":
-        raise RuntimeError("This bridge requires BabelDOC 0.8.1; reinstall the bridge")
+    if _babeldoc_version() != "0.8.2":
+        raise RuntimeError("This bridge requires BabelDOC 0.8.2; reinstall the bridge")
     try:
         # Initialize high_level before the IL helpers to avoid circular imports.
         from babeldoc.docvision.doclayout import DocLayoutModel
@@ -141,6 +141,10 @@ def identity_translator(BaseTranslator):
             raise NotImplementedError
 
     return IdentityTranslator()
+
+
+class UnusableSessionError(RuntimeError):
+    """A saved session that no retry can load; only a new extraction helps."""
 
 
 @dataclass
@@ -320,16 +324,26 @@ def load_session_docs(session: ExtractSession) -> Any:
     from wenyi_babeldoc_bridge.native import Document
 
     if not session.snapshot_path.is_file():
-        raise RuntimeError(f"session IL snapshot missing: {session.snapshot_path}")
-    return Document.restore_checkpoint(session.snapshot_path, session.snapshot_sha256)
+        raise UnusableSessionError(
+            f"session IL snapshot missing: {session.snapshot_path}"
+        )
+    try:
+        return Document.restore_checkpoint(
+            session.snapshot_path, session.snapshot_sha256
+        )
+    except RuntimeError as error:
+        # The native reader rejects damaged data and data of another version.
+        raise UnusableSessionError(str(error)) from error
 
 
 def _resolve_session_file(out_dir: Path, relative_path: object) -> Path:
     if not isinstance(relative_path, str) or not relative_path:
-        raise RuntimeError("session snapshot contains an invalid file path")
+        raise UnusableSessionError("session snapshot contains an invalid file path")
     resolved = (out_dir / relative_path).resolve()
     if resolved != out_dir and out_dir not in resolved.parents:
-        raise RuntimeError("session snapshot file escapes its session directory")
+        raise UnusableSessionError(
+            "session snapshot file escapes its session directory"
+        )
     return resolved
 
 
@@ -381,7 +395,7 @@ def _validate_docs_against_paragraphs(
         or preserved - original_ids
         or preserved & exported_ids
     ):
-        raise RuntimeError("session preserved paragraph inventory is invalid")
+        raise UnusableSessionError("session preserved paragraph inventory is invalid")
     expected = [
         (
             unit.id,
@@ -404,7 +418,7 @@ def _validate_docs_against_paragraphs(
         ),
         min(len(actual), len(expected)),
     )
-    raise RuntimeError(
+    raise UnusableSessionError(
         "session IL does not match paragraphs.json "
         f"(IL={len(actual)}, paragraphs={len(expected)}, first mismatch={mismatch})"
     )
@@ -427,7 +441,7 @@ def restore_session_with_docs(
     manifest_path = out_dir / SESSION_MANIFEST_NAME
     if not manifest_path.is_file():
         if (out_dir / "styles_and_formulas.json").exists():
-            raise RuntimeError(
+            raise UnusableSessionError(
                 "Legacy BabelDOC session is incompatible; extract the PDF again"
             )
         raise FileNotFoundError(f"durable session not found: {session_id}")
@@ -437,25 +451,29 @@ def restore_session_with_docs(
         SESSION_SNAPSHOT_SCHEMA,
         _LEGACY_BASELINE_SCHEMA,
     ):
-        raise RuntimeError("unsupported session snapshot schema; extract the PDF again")
+        raise UnusableSessionError(
+            "unsupported session snapshot schema; extract the PDF again"
+        )
     if payload.get("session_id") != session_id:
-        raise RuntimeError("session snapshot id mismatch")
+        raise UnusableSessionError("session snapshot id mismatch")
     preserved_ids = payload.get("preserved_paragraph_ids", [])
     if not isinstance(preserved_ids, list) or any(
         not isinstance(pid, str) for pid in preserved_ids
     ):
-        raise RuntimeError("session preserved paragraph inventory is invalid")
+        raise UnusableSessionError("session preserved paragraph inventory is invalid")
     if payload.get("babeldoc_version") != _babeldoc_version():
-        raise RuntimeError(
+        raise UnusableSessionError(
             "session BabelDOC version mismatch: "
             f"snapshot={payload.get('babeldoc_version')}, current={_babeldoc_version()}; "
             "extract the PDF again"
         )
     if payload.get("engine_revision") != _native.BABELDOC_REVISION:
-        raise RuntimeError("session engine revision mismatch; extract the PDF again")
+        raise UnusableSessionError(
+            "session engine revision mismatch; extract the PDF again"
+        )
     current_python = f"{sys.version_info.major}.{sys.version_info.minor}"
     if payload.get("python_version") != current_python:
-        raise RuntimeError(
+        raise UnusableSessionError(
             "session Python version mismatch: "
             f"snapshot={payload.get('python_version')}, current={current_python}"
         )
@@ -463,25 +481,25 @@ def restore_session_with_docs(
     files = payload.get("files")
     hashes = payload.get("sha256")
     if not isinstance(files, dict) or not isinstance(hashes, dict):
-        raise RuntimeError("session snapshot file manifest is invalid")
+        raise UnusableSessionError("session snapshot file manifest is invalid")
     resolved = {
         name: _resolve_session_file(out_dir, path) for name, path in files.items()
     }
     required = {"source_pdf", "working_pdf", "il_snapshot", "mediabox", "paragraphs"}
     if set(resolved) != required:
-        raise RuntimeError("session snapshot file manifest is incomplete")
+        raise UnusableSessionError("session snapshot file manifest is incomplete")
     for name, path in resolved.items():
         expected_hash = hashes.get(name)
         if not path.is_file() or not isinstance(expected_hash, str):
-            raise RuntimeError(f"session snapshot file missing: {name}")
+            raise UnusableSessionError(f"session snapshot file missing: {name}")
         # Native restore checks the IL before decompressing it.
         if name != "il_snapshot" and _sha256(path) != expected_hash:
-            raise RuntimeError(f"session snapshot checksum mismatch: {name}")
+            raise UnusableSessionError(f"session snapshot checksum mismatch: {name}")
 
     paragraphs = ParagraphDocument.read_json(resolved["paragraphs"])
     raw_mediabox = json.loads(resolved["mediabox"].read_text(encoding="utf-8"))
     if not isinstance(raw_mediabox, dict):
-        raise RuntimeError("session mediabox snapshot is invalid")
+        raise UnusableSessionError("session mediabox snapshot is invalid")
     mediabox_data = {int(key): value for key, value in raw_mediabox.items()}
     bb = require_babeldoc()
     work_dir = out_dir / "working"
@@ -513,14 +531,7 @@ def restore_session_with_docs(
         preserved_paragraph_ids=tuple(preserved_ids),
         legacy_formula_baselines=payload["schema"] == _LEGACY_BASELINE_SCHEMA,
     )
-    try:
-        docs = load_session_docs(session)
-    except RuntimeError as error:
-        if str(error) == "session IL snapshot checksum mismatch":
-            raise RuntimeError(
-                "session snapshot checksum mismatch: il_snapshot"
-            ) from error
-        raise
+    docs = load_session_docs(session)
     _validate_docs_against_paragraphs(docs, paragraphs, session.preserved_paragraph_ids)
     return session, docs
 

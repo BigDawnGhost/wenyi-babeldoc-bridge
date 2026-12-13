@@ -8,7 +8,7 @@
 
 - Wenyi 主仓自有代码采用 GPL-3.0-only；两者只能通过 HTTP/JSON/multipart 协议通信。
 - 不要让 Wenyi 主仓 import 本包、BabelDOC 或 pdf2zh，也不要把本仓 AGPL 代码复制进 Wenyi。
-- Python 支持范围为 3.11–3.13；BabelDOC 固定 `==0.8.1`，bridge 的 PyO3 扩展固定链接同一上游 Git 提交的 Rust crate。不依赖 pdf2zh、pdf2zh-next 或 bitstring；PyMuPDF 为 `>=1.26.7,<2`。
+- Python 支持范围为 3.11–3.13；BabelDOC 固定 `==0.8.2`，bridge 的 PyO3 扩展固定链接同一上游 Git 提交的 Rust crate。不依赖 pdf2zh、pdf2zh-next 或 bitstring；PyMuPDF 为 `>=1.26.7,<2`。
 - 包管理和命令执行优先使用 `uv`。用户部署默认在一个 Wenyi 专用虚拟环境中安装 `wenyi-cli` 和本服务，不复用 pdf2zh-next 环境或 Wenyi 源码工作区的开发环境；共用依赖环境不改变独立 HTTP 进程边界，也不改变各组件的许可证义务。
 - 发布版本由 Git 标签通过 `setuptools-scm` 生成，`setuptools-rust` 构建 cp311-abi3 原生扩展；运行时与 API/OpenAPI 版本读取安装包元数据，内部 Cargo 版本不作发行版本。源码构建需要 Rust/Cargo，平台 wheel 安装不需要。可信发布见 `docs/publishing.md`。
 

@@ -46,6 +46,7 @@ if str(_SRC) not in sys.path:
 from wenyi_babeldoc_bridge import __version__  # noqa: E402
 from wenyi_babeldoc_bridge.pipeline import (  # noqa: E402
     ExtractSession,
+    UnusableSessionError,
     extract_to_session,
     fillback_session,
     restore_session_with_docs,
@@ -226,8 +227,11 @@ def _get_or_restore_session(
     """Called with the session in use and its render lock held."""
     with _LOCK:
         session = _SESSIONS.get(session_id)
-    if session is not None:
-        return session, None
+        if session is not None:
+            if session.out_dir.is_dir():
+                return session, None
+            # The system may clear a temporary directory while the service runs.
+            del _SESSIONS[session_id]
 
     out_dir = _session_dir(session_id)
     if out_dir is None or not out_dir.is_dir():
@@ -242,6 +246,13 @@ def _get_or_restore_session(
         _SESSIONS[session_id] = session
     # Other requests can see the metadata but never this mutable graph.
     return session, docs if for_fillback else None
+
+
+def _restore_failure(error: Exception) -> HTTPException:
+    """Tell clients whether a retry can help or the PDF must be extracted again."""
+    if isinstance(error, UnusableSessionError):
+        return HTTPException(status_code=410, detail=f"session cannot be used: {error}")
+    return HTTPException(status_code=500, detail=f"session load failed: {error}")
 
 
 class FillbackRequest(BaseModel):
@@ -277,9 +288,7 @@ def get_session(session_id: str):
         try:
             session, _ = _get_or_restore_session(session_id)
         except Exception as error:
-            raise HTTPException(
-                status_code=500, detail=f"session restore failed: {error}"
-            ) from error
+            raise _restore_failure(error) from error
     if session is None:
         raise HTTPException(status_code=404, detail="session not found")
     return {
@@ -367,9 +376,7 @@ def fillback(body: FillbackRequest, request: Request):
                     body.session_id, for_fillback=True
                 )
             except Exception as error:
-                raise HTTPException(
-                    status_code=500, detail=f"session restore failed: {error}"
-                ) from error
+                raise _restore_failure(error) from error
             if session is None:
                 raise HTTPException(status_code=404, detail="session not found")
             if not body.translations and session.paragraphs.paragraphs:
@@ -403,6 +410,8 @@ def fillback(body: FillbackRequest, request: Request):
                     os.replace(render_dir / name, session.out_dir / name)
             except ValueError as error:
                 raise HTTPException(status_code=400, detail=str(error)) from error
+            except UnusableSessionError as error:
+                raise _restore_failure(error) from error
             except Exception as error:
                 raise HTTPException(status_code=500, detail=str(error)) from error
 

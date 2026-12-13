@@ -7,7 +7,7 @@ requires-python = ">=3.11,<3.14"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE", "NATIVE_NOTICES.md", "THIRD_PARTY.md"]
 dependencies = [
-    "babeldoc==0.8.1",
+    "babeldoc==0.8.2",
     "fastapi>=0.115",
     "uvicorn>=0.30",
     "python-multipart>=0.0.9",
