@@ -1904,7 +1904,7 @@ class BabelDOCIntegrationTests(unittest.TestCase):
                         snapshot.write_bytes(b"corrupt checkpoint")
                         restore.reset_mock()
                         rejected = client.post("/fillback", json=body)
-                        self.assertEqual(rejected.status_code, 500, rejected.text)
+                        self.assertEqual(rejected.status_code, 410, rejected.text)
                         self.assertIn(
                             "session IL snapshot checksum mismatch", rejected.text
                         )
@@ -1926,7 +1926,7 @@ class BabelDOCIntegrationTests(unittest.TestCase):
                         server._SESSIONS.clear()
                         restore.reset_mock()
                         rejected = client.post("/fillback", json=body)
-                        self.assertEqual(rejected.status_code, 500, rejected.text)
+                        self.assertEqual(rejected.status_code, 410, rejected.text)
                         self.assertIn("version mismatch", rejected.text)
                         self.assertNotIn(session_id, server._SESSIONS)
                         restore.assert_called_once()

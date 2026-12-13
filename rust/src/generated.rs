@@ -1,4 +1,4 @@
-// Generated from BabelDOC v0.8.1; do not edit.
+// Generated from BabelDOC v0.8.2; do not edit.
 newtype!(PageNumber);
 newtype!(PageObjectId);
 newtype!(XobjId);

@@ -66,7 +66,7 @@ Source: registry+https://github.com/rust-lang/crates.io-index
 
 License: AGPL-3.0-only (BabelDOC repository)
 
-Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43
+Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd
 
 - upstream/LICENSE: notice `afca41723b45e26069f68d485bf906a202f892f90c801d3052f8e6296bb41454`
 
@@ -74,7 +74,7 @@ Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303
 
 License: AGPL-3.0-only (BabelDOC repository)
 
-Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43
+Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd
 
 - upstream/LICENSE: notice `afca41723b45e26069f68d485bf906a202f892f90c801d3052f8e6296bb41454`
 
@@ -82,7 +82,7 @@ Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303
 
 License: AGPL-3.0-only (BabelDOC repository)
 
-Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43
+Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd
 
 - assets/font_runtime/LICENSE-ADOBE-AFM.txt: notice `ddaa375e534708e63f96a75132f16413b9b59d03d648dfe5b4785695340113d7`
 
@@ -96,7 +96,7 @@ Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303
 
 License: AGPL-3.0-only (BabelDOC repository)
 
-Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43
+Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd
 
 - upstream/LICENSE: notice `afca41723b45e26069f68d485bf906a202f892f90c801d3052f8e6296bb41454`
 
@@ -104,7 +104,7 @@ Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303
 
 License: AGPL-3.0-only (BabelDOC repository)
 
-Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43
+Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd
 
 - upstream/LICENSE: notice `afca41723b45e26069f68d485bf906a202f892f90c801d3052f8e6296bb41454`
 
@@ -614,7 +614,7 @@ Source: registry+https://github.com/rust-lang/crates.io-index
 
 License: MIT
 
-Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43
+Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd
 
 - LICENSE: notice `2fb01e6708ea9d53e8b7e74bd82af23bce5256f19f4de93915027a53173c50d8`
 
@@ -880,7 +880,7 @@ Source: registry+https://github.com/rust-lang/crates.io-index
 
 License: AGPL-3.0-only (BabelDOC repository)
 
-Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=082cfd5b71eb6372a303dc692102314b7d9f5d43#082cfd5b71eb6372a303dc692102314b7d9f5d43
+Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd
 
 - upstream/LICENSE: notice `afca41723b45e26069f68d485bf906a202f892f90c801d3052f8e6296bb41454`
 

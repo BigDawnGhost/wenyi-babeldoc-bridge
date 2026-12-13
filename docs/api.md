@@ -315,10 +315,23 @@ returns HTTP 400 instead of delivering that page as translated. A shorter
 translation can be retried against the same session.
 
 Recovery requires matching Python/BabelDOC versions, the pinned native engine
-revision and valid snapshot file checksums. BabelDOC 0.8.1 uses a different IR:
-0.7.1 snapshots, older pickle files and legacy JSON sessions are not migrated.
+revision and valid snapshot file checksums. Sessions of another BabelDOC version,
+such as 0.8.1 or 0.7.1, older pickle files and legacy JSON sessions are not migrated.
 Finish old tasks in their original environment, or run `/extract` again from the
 original PDF in the new environment.
+
+`GET /session/{id}` and `/fillback` tell clients what to do about a session that
+does not load:
+
+| Status | Meaning |
+| --- | --- |
+| 404 `session not found` | Unknown or deleted, also when its directory was cleared while the service runs. Extract again. |
+| 410 | The saved files are missing, damaged or belong to other versions. A retry cannot help: extract again, or restore the files and versions. |
+| 500 | The service failed for another reason, such as an incomplete installation. The session may still be usable. |
+
+Bridges up to 0.3.0 answer 500 with `session restore failed: …` where 410 is used now.
+A new extraction has a new `session_id` and can divide the text differently after an
+upgrade. Compare the paragraphs before reusing translations, and never reuse them by ID.
 
 See [cache and session directories](installation.md#caches-and-sessions) to keep
 sessions outside the system temporary directory.

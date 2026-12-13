@@ -29,7 +29,7 @@ use std::{
     sync::Arc,
 };
 
-const REVISION: &str = "082cfd5b71eb6372a303dc692102314b7d9f5d43";
+const REVISION: &str = "9db85baad07e55dfd896f7b55507f9099925c9dd";
 const SCHEMA: &str = "wenyi-babeldoc-native/v2";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn error(error: impl std::fmt::Display) -> PyErr {
@@ -554,7 +554,7 @@ fn into_writer(mut doc: ir::TypesettingIrDocument) -> ir::WriterIrDocument {
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("BABELDOC_VERSION", "0.8.1")?;
+    module.add("BABELDOC_VERSION", "0.8.2")?;
     module.add("BABELDOC_REVISION", REVISION)?;
     module.add_class::<FontAssets>()?;
     module.add_class::<Document>()?;

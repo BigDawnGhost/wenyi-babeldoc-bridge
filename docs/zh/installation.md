@@ -4,14 +4,14 @@
 
 ## 依赖支持范围
 
-bridge 支持 Python 3.11–3.13，使用 BabelDOC 0.8.1 的 Rust 流程：
+bridge 支持 Python 3.11–3.13，使用 BabelDOC 0.8.2 的 Rust 流程：
 
-- `babeldoc==0.8.1`
+- `babeldoc==0.8.2`
 - `pymupdf>=1.26.7,<2`
 
 平台 wheel 包含 bridge 的 PyO3 扩展（`cp311-abi3`），安装匹配的 wheel 无需 Rust。
 CI 构建 Linux x64、Windows x64、macOS Intel 和 Apple Silicon wheel；
-字体、模型仍是独立运行资源。扩展固定链接 0.8.1 对应 Git 提交的上游 crate，
+字体、模型仍是独立运行资源。扩展固定链接 0.8.2 对应 Git 提交的上游 crate，
 不跟随移动分支；升级 BabelDOC 时必须重新构建并验证 bridge。
 
 普通安装与 Desktop 构建统一保持 PyMuPDF 1.x，以保留 Intel macOS wheel。
@@ -109,7 +109,7 @@ Python 负责 HTTP/会话校验、ONNX 推理、Unicode 分类、歧义标记和
 裁剪、旋转坐标变换仍由 PyMuPDF 处理。重启快照保留样式与公式阶段的强类型 IR、资源池和
 解析器页面对象映射。改变字形归属或新增修框逻辑前，请先查阅[版式规则边界](architecture.md)。
 
-`rust/src/generated.rs` 从 BabelDOC v0.8.1 的固定 Git 对象生成：
+`rust/src/generated.rs` 从 BabelDOC v0.8.2 的固定 Git 对象生成：
 
 ```bash
 python scripts/babeldoc_rust_probe/generate_loader.py --source /path/to/BabelDOC --output rust/src/generated.rs

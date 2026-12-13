@@ -15,6 +15,9 @@ bridge only provides the external PDF engine.
 - **CLI or manual deployment:** install `wenyi-cli` and `wenyi-babeldoc-bridge`
   in one dedicated Python environment, then start the bridge as a separate HTTP
   process. See [installation and development](docs/installation.md).
+- **Python programs:** start the bridge the same way and pass `wy.PdfBridge()` to the
+  Wenyi SDK. See [PDF files](https://bigdawnghost.github.io/wenyi/sdk/manual/pdf) in its
+  documentation. Programs in other languages can use the [HTTP API](docs/api.md).
 
 BabelDOC is the layout engine. PDF2zh and PDF2zh Next are separate frontends,
 not required dependencies of this bridge.
