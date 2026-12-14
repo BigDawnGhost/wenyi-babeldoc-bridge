@@ -1,0 +1,6 @@
+# babeldoc-py-bridge is itself a Python extension crate (cdylib + rlib), and
+# Cargo links its unused cdylib while building the bridge. On macOS that link
+# must leave Python symbols to the interpreter, as setuptools-rust already
+# arranges for the bridge's own extension.
+[target.'cfg(target_os = "macos")']
+rustflags = ["-C", "link-arg=-undefined", "-C", "link-arg=dynamic_lookup"]
