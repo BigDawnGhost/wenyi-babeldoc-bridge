@@ -18,6 +18,8 @@ sha2 = "0.11"
 babeldoc-ir = { git = "https://github.com/funstory-ai/BabelDOC.git", rev = "9db85baad07e55dfd896f7b55507f9099925c9dd" }
 babeldoc-font-core = { git = "https://github.com/funstory-ai/BabelDOC.git", rev = "9db85baad07e55dfd896f7b55507f9099925c9dd" }
 babeldoc-pipeline-stages = { git = "https://github.com/funstory-ai/BabelDOC.git", rev = "9db85baad07e55dfd896f7b55507f9099925c9dd" }
+# Imported as `_rust_il`; only its render-verified occluded-text stage is used.
+babeldoc-py-bridge = { git = "https://github.com/funstory-ai/BabelDOC.git", rev = "9db85baad07e55dfd896f7b55507f9099925c9dd", default-features = false }
 babeldoc-parser-core = { git = "https://github.com/funstory-ai/BabelDOC.git", rev = "9db85baad07e55dfd896f7b55507f9099925c9dd" }
 babeldoc-writer-core = { git = "https://github.com/funstory-ai/BabelDOC.git", rev = "9db85baad07e55dfd896f7b55507f9099925c9dd" }
 

@@ -282,6 +282,54 @@ impl Document {
             layout_parser::fallback_in_place(document, debug, &NoopProgress).map_err(error)
         })
     }
+    /// Run BabelDOC's render-verified occluded text stage on layout IR, as the
+    /// upstream pipeline does before ParagraphFinder. Returns the reason when
+    /// verification could not run; its candidates are then cleared so their
+    /// text is extracted, as upstream does for pages it cannot verify.
+    fn filter_occluded(
+        &mut self,
+        py: Python<'_>,
+        config: &Bound<'_, PyAny>,
+        executor: Py<PyAny>,
+    ) -> PyResult<Option<String>> {
+        let document = match self.stage.take() {
+            Some(Stage::Layout(document)) => document,
+            other => {
+                self.stage = other;
+                return Err(error("expected layout IR"));
+            }
+        };
+        if document
+            .pages()
+            .iter()
+            .all(|page| page.case3_candidates().is_empty())
+        {
+            self.stage = Some(Stage::Layout(document));
+            return Ok(None);
+        }
+        // Upstream consumes the document and fails the run when a render
+        // callback fails; keep a copy so extraction can continue unverified.
+        let mut unverified = document.clone();
+        match _rust_il::occluded_text_filter::process(
+            py,
+            document,
+            config,
+            Some(executor),
+            _rust_il::callbacks::CancelFlag::default(),
+        ) {
+            Ok(document) => {
+                self.stage = Some(Stage::Layout(document));
+                Ok(None)
+            }
+            Err(reason) => {
+                for page in unverified.pages_mut() {
+                    page.case3_candidates_mut().clear();
+                }
+                self.stage = Some(Stage::Layout(unverified));
+                Ok(Some(reason.to_string()))
+            }
+        }
+    }
     fn paragraphs(
         &mut self,
         py: Python<'_>,

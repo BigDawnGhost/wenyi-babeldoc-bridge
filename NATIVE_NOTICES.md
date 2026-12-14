@@ -62,6 +62,16 @@ Source: registry+https://github.com/rust-lang/crates.io-index
 
 - LICENSE-MIT: notice `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`
 
+## async-trait 0.1.92
+
+License: MIT OR Apache-2.0
+
+Source: registry+https://github.com/rust-lang/crates.io-index
+
+- LICENSE-APACHE: notice `62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a`
+
+- LICENSE-MIT: notice `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`
+
 ## babeldoc-font-core 0.1.0
 
 License: AGPL-3.0-only (BabelDOC repository)
@@ -93,6 +103,14 @@ Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896
 - upstream/LICENSE: notice `afca41723b45e26069f68d485bf906a202f892f90c801d3052f8e6296bb41454`
 
 ## babeldoc-pipeline-stages 0.1.0
+
+License: AGPL-3.0-only (BabelDOC repository)
+
+Source: git+https://github.com/funstory-ai/BabelDOC.git?rev=9db85baad07e55dfd896f7b55507f9099925c9dd#9db85baad07e55dfd896f7b55507f9099925c9dd
+
+- upstream/LICENSE: notice `afca41723b45e26069f68d485bf906a202f892f90c801d3052f8e6296bb41454`
+
+## babeldoc-py-bridge 0.1.0
 
 License: AGPL-3.0-only (BabelDOC repository)
 
@@ -682,6 +700,16 @@ Source: registry+https://github.com/rust-lang/crates.io-index
 
 - LICENSE-MIT: notice `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`
 
+## pin-project-lite 0.2.18
+
+License: Apache-2.0 OR MIT
+
+Source: registry+https://github.com/rust-lang/crates.io-index
+
+- LICENSE-APACHE: notice `0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594`
+
+- LICENSE-MIT: notice `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`
+
 ## pkg-config 0.3.34
 
 License: MIT OR Apache-2.0
@@ -1107,6 +1135,14 @@ Source: registry+https://github.com/rust-lang/crates.io-index
 - LICENSE-MIT.md: notice `fd80a26fbb3f644af1fa994134446702932968519797227e07a1368dea80f0bc`
 
 - LICENSE-ZLIB.md: notice `84b34dd7608f7fb9b17bd588a6bf392bf7de504e2716f024a77d89f1b145a151`
+
+## tokio 1.53.2
+
+License: MIT
+
+Source: registry+https://github.com/rust-lang/crates.io-index
+
+- LICENSE: notice `253cd04c6714889df2d32f3f64d669179a1c95c76ac43c40882c52eb06bc3552`
 
 ## twox-hash 2.1.5
 
@@ -2555,6 +2591,34 @@ INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
+
+````
+
+## Notice 253cd04c6714889df2d32f3f64d669179a1c95c76ac43c40882c52eb06bc3552
+
+````text
+
+MIT License
+
+Copyright (c) Tokio Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ````
 
