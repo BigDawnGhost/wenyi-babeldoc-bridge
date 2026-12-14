@@ -8,8 +8,8 @@ Bridge 通过 HTTP 提供一套 PDF 引擎。目录项、图例和普通段落�
 | 阶段 | 负责模块（相对 `src/wenyi_babeldoc_bridge/`） | 允许的改动 |
 | --- | --- | --- |
 | 原生分段前 | `native.LayoutParser` 调用 `preservation/layout.py` | 只改模型检测框。可读原 PDF 证据和原生字形；不改字形文字，不分配段落 ID，不创建翻译单元。 |
-| 原生分段后 | `pipeline.py` 编排 `rows.py`、`lists.py`、`annotations.py`、`protected_objects.py` 和数学规则 | 针对已有段落身份记录行边界、固定字形、标注及其偏移，不再次切分页面。 |
-| 回填 | `pipeline.fillback_session`、行与标注注入、原生排版和写出 | 将校验过的译文应用到冻结图的新副本，按输出选页恢复链接。恢复会话时不重新识别目录、不加载版面模型。 |
+| 原生分段后 | `extract.py` 编排 `rows.py`、`lists.py`、`annotations.py`、`protected_objects.py` 和数学规则 | 针对已有段落身份记录行边界、固定字形、标注及其偏移，不再次切分页面。 |
+| 回填 | `fillback.fillback_session`、行与标注注入、原生排版和写出 | 将校验过的译文应用到冻结图的新副本，按输出选页恢复链接。恢复会话时不重新识别目录、不加载版面模型。 |
 
 ## 原生分段前
 

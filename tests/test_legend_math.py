@@ -91,7 +91,7 @@ class LegendMathIntegrationTests(unittest.TestCase):
     def test_split_legend_geometry_survives_fillback_of_editable_chart_labels(self):
         import pymupdf
 
-        from wenyi_babeldoc_bridge import pipeline
+        from wenyi_babeldoc_bridge import fillback, pipeline, sessions
         from wenyi_babeldoc_bridge.probe_extract import create_session
 
         class FigureLayoutModel:
@@ -137,7 +137,7 @@ class LegendMathIntegrationTests(unittest.TestCase):
             bb["DocLayoutModel"] = FigureLayoutModel
             with patch.object(pipeline, "require_babeldoc", return_value=bb):
                 extracted = create_session(root / "input.pdf", "1", root / "session")
-                session, docs = pipeline.restore_session_with_docs(
+                session, docs = sessions.restore_session_with_docs(
                     session_id=extracted.session_id, out_dir=extracted.out_dir
                 )
                 editable = session.paragraphs.paragraphs
@@ -148,7 +148,7 @@ class LegendMathIntegrationTests(unittest.TestCase):
                     all(u.layout_label == "fallback_line" for u in editable)
                 )
                 translated = {"Error level": "误差水平", "Q": "量"}
-                result = pipeline.fillback_session(
+                result = fillback.fillback_session(
                     session,
                     {u.id: translated[u.source] for u in editable},
                     _pristine_docs=docs,

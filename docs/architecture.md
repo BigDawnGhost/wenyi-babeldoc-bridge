@@ -10,8 +10,8 @@ than adding a second pipeline for a particular kind of document.
 | Stage | Owner (under `src/wenyi_babeldoc_bridge/`) | What it can change |
 | --- | --- | --- |
 | Before paragraph finding | `preservation/layout.py`, called by `native.LayoutParser` | Model detection boxes. Read original PDF evidence and native glyphs; do not edit their text, allocate paragraph IDs or create translation units. |
-| After paragraph finding | `rows.py`, `lists.py`, `annotations.py`, `protected_objects.py` and the math policies, coordinated by `pipeline.py` | Capture row boundaries, fixed glyphs, annotations and their offsets against the original paragraph identities. Do not rerun page segmentation. |
-| Fillback | `pipeline.fillback_session`, the row/annotation injectors and the native typesetter/writer | Apply validated translations to a fresh copy of the frozen graph. Restore links using the selected output pages. Do not redetect the contents section or load a layout model during recovery. |
+| After paragraph finding | `rows.py`, `lists.py`, `annotations.py`, `protected_objects.py` and the math policies, coordinated by `extract.py` | Capture row boundaries, fixed glyphs, annotations and their offsets against the original paragraph identities. Do not rerun page segmentation. |
+| Fillback | `fillback.fillback_session`, the row/annotation injectors and the native typesetter/writer | Apply validated translations to a fresh copy of the frozen graph. Restore links using the selected output pages. Do not redetect the contents section or load a layout model during recovery. |
 
 ## Before paragraph finding
 

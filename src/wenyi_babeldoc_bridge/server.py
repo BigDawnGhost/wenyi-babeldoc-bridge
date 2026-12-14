@@ -44,11 +44,11 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from wenyi_babeldoc_bridge import __version__  # noqa: E402
-from wenyi_babeldoc_bridge.pipeline import (  # noqa: E402
+from wenyi_babeldoc_bridge.extract import extract_to_session  # noqa: E402
+from wenyi_babeldoc_bridge.fillback import fillback_session  # noqa: E402
+from wenyi_babeldoc_bridge.sessions import (  # noqa: E402
     ExtractSession,
     UnusableSessionError,
-    extract_to_session,
-    fillback_session,
     restore_session_with_docs,
 )
 

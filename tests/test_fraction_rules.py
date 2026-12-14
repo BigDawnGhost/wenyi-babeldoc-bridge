@@ -158,7 +158,7 @@ class FractionRuleExtractionTests(unittest.TestCase):
         import pymupdf
         from babeldoc.format.pdf.document_il.il_version_1 import Box, PageLayout
 
-        from wenyi_babeldoc_bridge import pipeline
+        from wenyi_babeldoc_bridge import extract, pipeline
 
         class FixedLayout:
             def __init__(self, config):
@@ -225,7 +225,7 @@ class FractionRuleExtractionTests(unittest.TestCase):
                     self.assertEqual(min(pixels.samples) < 255, paints)
                     pdf.save(path)
                     with patch.object(pipeline, "require_babeldoc", return_value=bb):
-                        session = pipeline.extract_to_session(
+                        session = extract.extract_to_session(
                             session_id="a" * 32,
                             pdf_path=path,
                             pages_spec=None,

@@ -20,7 +20,7 @@ class MathAttachmentIntegrationTests(unittest.TestCase):
         import pymupdf
         from babeldoc.format.pdf.document_il.il_version_1 import Box, PageLayout
 
-        from wenyi_babeldoc_bridge import pipeline
+        from wenyi_babeldoc_bridge import fillback, pipeline, sessions
         from wenyi_babeldoc_bridge.probe_extract import create_session
 
         class BaselineLayout:
@@ -58,7 +58,7 @@ class MathAttachmentIntegrationTests(unittest.TestCase):
             bb["LayoutParser"] = BaselineLayout
             with patch.object(pipeline, "require_babeldoc", return_value=bb):
                 session = create_session(path, None, Path(directory) / "session")
-            session, docs = pipeline.restore_session_with_docs(
+            session, docs = sessions.restore_session_with_docs(
                 session_id=session.session_id, out_dir=session.out_dir
             )
             [unit] = session.paragraphs.paragraphs
@@ -80,7 +80,7 @@ class MathAttachmentIntegrationTests(unittest.TestCase):
                 )
             }
             for pristine in (docs, None):
-                out = pipeline.fillback_session(
+                out = fillback.fillback_session(
                     session, {unit.id: text}, ann, _pristine_docs=pristine
                 )
                 with pymupdf.open(out) as pdf:
@@ -97,19 +97,18 @@ class MathAttachmentIntegrationTests(unittest.TestCase):
             # must survive: the page still paints the marker, exactly once.
             with (
                 patch.object(pipeline, "require_babeldoc", return_value=bb),
-                patch.object(
-                    pipeline,
-                    "prepare_protected_annotations",
+                patch(
+                    "wenyi_babeldoc_bridge.extract.prepare_protected_annotations",
                     side_effect=ValueError("ambiguous"),
                 ),
-                self.assertLogs("wenyi_babeldoc_bridge.pipeline", level="WARNING"),
+                self.assertLogs("wenyi_babeldoc_bridge.extract", level="WARNING"),
             ):
                 skipped = create_session(path, None, Path(directory) / "ambiguous")
             self.assertFalse(skipped.paragraphs.paragraphs)
-            restored = pipeline.restore_session(
+            restored = sessions.restore_session(
                 session_id=skipped.session_id, out_dir=skipped.out_dir
             )
-            with pymupdf.open(pipeline.fillback_session(restored, {})) as pdf:
+            with pymupdf.open(fillback.fillback_session(restored, {})) as pdf:
                 [position] = [
                     c[2]
                     for span in pdf[0].get_texttrace()
@@ -261,7 +260,7 @@ class MathAttachmentIntegrationTests(unittest.TestCase):
         import pymupdf
         from babeldoc.format.pdf.document_il.il_version_1 import Box, PageLayout
 
-        from wenyi_babeldoc_bridge import pipeline
+        from wenyi_babeldoc_bridge import fillback, pipeline, sessions
         from wenyi_babeldoc_bridge.probe_extract import create_session
 
         class FixedLayout:
@@ -313,10 +312,10 @@ class MathAttachmentIntegrationTests(unittest.TestCase):
                 self.assertEqual(obj["object_source"], "fn-5/2 Q")
 
                 target = "验证该项是否增长。"
-                session, docs = pipeline.restore_session_with_docs(
+                session, docs = sessions.restore_session_with_docs(
                     session_id=session.session_id, out_dir=session.out_dir
                 )
-                output = pipeline.fillback_session(
+                output = fillback.fillback_session(
                     session,
                     {unit.id: target},
                     {

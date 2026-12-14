@@ -11,8 +11,9 @@ import argparse
 import json
 from pathlib import Path
 
-from wenyi_babeldoc_bridge.pipeline import fillback_session, restore_session_with_docs
+from wenyi_babeldoc_bridge.fillback import fillback_session
 from wenyi_babeldoc_bridge.probe_extract import create_session
+from wenyi_babeldoc_bridge.sessions import restore_session_with_docs
 
 
 def main(argv: list[str] | None = None) -> int:

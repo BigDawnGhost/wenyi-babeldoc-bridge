@@ -111,7 +111,7 @@ class NativeGraphTests(unittest.TestCase):
 
     def test_recovery_configuration_does_not_load_a_model(self):
         from wenyi_babeldoc_bridge.pipeline import (
-            _build_translation_config,
+            build_translation_config,
             require_babeldoc,
         )
 
@@ -122,7 +122,7 @@ class NativeGraphTests(unittest.TestCase):
             patch.object(bb["DocLayoutModel"], "load_available") as available,
         ):
             root = Path(directory)
-            _build_translation_config(
+            build_translation_config(
                 bb,
                 pdf_path=root / "source.pdf",
                 pages_spec=None,

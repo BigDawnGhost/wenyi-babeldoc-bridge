@@ -51,6 +51,9 @@ class PreservationBoundaries(unittest.TestCase):
             upstream = children(names, BRIDGE.name) & {
                 "native",
                 "pipeline",
+                "extract",
+                "fillback",
+                "sessions",
                 "server",
                 "rows",
                 "lists",

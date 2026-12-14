@@ -11,9 +11,10 @@ from unittest.mock import MagicMock, patch
 
 from _session_fakes import _FakeDocument
 
-from wenyi_babeldoc_bridge.pipeline import extract_to_session, load_session_docs
+from wenyi_babeldoc_bridge.extract import extract_to_session
 from wenyi_babeldoc_bridge.rows import RowStructure
 from wenyi_babeldoc_bridge.schema import ParagraphDocument, ParagraphUnit
+from wenyi_babeldoc_bridge.sessions import load_session_docs
 
 
 class NativeParserTests(unittest.TestCase):
@@ -83,26 +84,26 @@ class NativeParserTests(unittest.TestCase):
                         return_value=bb,
                     ),
                     patch(
-                        "wenyi_babeldoc_bridge.pipeline._build_translation_config",
+                        "wenyi_babeldoc_bridge.pipeline.build_translation_config",
                         return_value=(cfg, object()),
                     ),
                     patch(
-                        "wenyi_babeldoc_bridge.pipeline.capture_links", return_value=[]
+                        "wenyi_babeldoc_bridge.extract.capture_links", return_value=[]
                     ),
                     patch(
-                        "wenyi_babeldoc_bridge.pipeline.source_glyph_offsets",
+                        "wenyi_babeldoc_bridge.extract.source_glyph_offsets",
                         side_effect=offsets,
                     ),
                     patch(
-                        "wenyi_babeldoc_bridge.pipeline.capture_rows",
+                        "wenyi_babeldoc_bridge.extract.capture_rows",
                         return_value=RowStructure([]),
                     ),
                     patch(
-                        "wenyi_babeldoc_bridge.pipeline.plan_math_marks",
+                        "wenyi_babeldoc_bridge.extract.plan_math_marks",
                         return_value={},
                     ),
                     patch(
-                        "wenyi_babeldoc_bridge.pipeline.prepare_protected_annotations",
+                        "wenyi_babeldoc_bridge.extract.prepare_protected_annotations",
                         side_effect=protect,
                     ),
                     patch(
@@ -110,10 +111,10 @@ class NativeParserTests(unittest.TestCase):
                         return_value=paragraphs,
                     ),
                     patch(
-                        "wenyi_babeldoc_bridge.pipeline.persist_session_snapshot"
+                        "wenyi_babeldoc_bridge.extract.persist_session_snapshot"
                     ) as freeze,
                     self.assertLogs(
-                        "wenyi_babeldoc_bridge.pipeline", level="WARNING"
+                        "wenyi_babeldoc_bridge.extract", level="WARNING"
                     ) as logs,
                 ):
                     session = extract_to_session(
@@ -176,12 +177,12 @@ class NativeParserTests(unittest.TestCase):
                     "wenyi_babeldoc_bridge.pipeline.require_babeldoc", return_value=bb
                 ),
                 patch(
-                    "wenyi_babeldoc_bridge.pipeline._build_translation_config",
+                    "wenyi_babeldoc_bridge.pipeline.build_translation_config",
                     return_value=(cfg, object()),
                 ),
-                patch("wenyi_babeldoc_bridge.pipeline.capture_links", return_value=[]),
+                patch("wenyi_babeldoc_bridge.extract.capture_links", return_value=[]),
                 patch(
-                    "wenyi_babeldoc_bridge.pipeline.encoded_math_accents",
+                    "wenyi_babeldoc_bridge.extract.encoded_math_accents",
                     return_value={},
                 ) as accent_lookup,
                 patch(
