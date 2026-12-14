@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from typing import Any
 
-from .annotations import _characters
+from .glyphs import composition_characters
 from .protected_objects import _variable_letter
 
 _ASSIGNMENT_TAIL = re.compile(r"=[+\-−]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)")
@@ -71,7 +71,7 @@ def fixed_legend_paragraphs(page: Any) -> set[int]:
         chars = [
             char
             for comp in para.pdf_paragraph_composition or []
-            for char in _characters(comp)
+            for char in composition_characters(comp)
         ]
         if not chars or "".join(char.char_unicode or "" for char in chars) != source:
             continue

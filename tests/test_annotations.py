@@ -126,7 +126,7 @@ class InlineAnnotationTests(unittest.TestCase):
         self.assertEqual(set(skipped.values()), {"no_rendered_glyphs"})
 
     def test_style_regrouping_uses_original_reading_order_and_separate_ranges(self):
-        from wenyi_babeldoc_bridge.annotations import source_glyph_offsets
+        from wenyi_babeldoc_bridge.glyphs import source_glyph_offsets
 
         text = "Part 3: 309."
         glyphs = [character(char, index) for index, char in enumerate(text)]

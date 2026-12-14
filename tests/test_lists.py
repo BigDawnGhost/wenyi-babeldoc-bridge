@@ -6,7 +6,7 @@ import unittest
 from copy import deepcopy
 from types import SimpleNamespace as NS
 
-from wenyi_babeldoc_bridge.annotations import _characters, source_glyph_offsets
+from wenyi_babeldoc_bridge.glyphs import composition_characters, source_glyph_offsets
 
 
 def paragraph(*, count=5, scale=1.0, cid=23, font="custom", continuations=True):
@@ -117,7 +117,7 @@ class ListRowTests(unittest.TestCase):
                     char.pdf_character_id = 30 + index
             if field == "cid":
                 para.unicode = " ".join(
-                    "".join(char.char_unicode for char in _characters(comp))
+                    "".join(char.char_unicode for char in composition_characters(comp))
                     for comp in para.pdf_paragraph_composition
                 )
             self.assertEqual(self.capture(para).rows, [])
@@ -177,7 +177,7 @@ class ListRowTests(unittest.TestCase):
             char
             for comp in para.pdf_paragraph_composition
             if getattr(comp, "pdf_formula", None)
-            for char in _characters(comp)
+            for char in composition_characters(comp)
         ]
         self.assertEqual(frozen, markers)
         self.assertEqual([marker.box for marker in markers], original_boxes)
@@ -197,7 +197,7 @@ class ListRowTests(unittest.TestCase):
             chars = comp.pdf_line.pdf_character
             chars.append(chars.pop(0))
         para.unicode = " ".join(
-            "".join(char.char_unicode for char in _characters(comp))
+            "".join(char.char_unicode for char in composition_characters(comp))
             for comp in para.pdf_paragraph_composition
         )
         offsets = source_glyph_offsets(para)

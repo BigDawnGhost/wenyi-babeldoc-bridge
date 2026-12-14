@@ -11,13 +11,9 @@ from itertools import pairwise
 from typing import Any
 
 from . import _native
-from .annotations import (
-    _characters,
-    _rect,
-    _source_characters,
-    extract_inline_annotations,
-)
+from .annotations import extract_inline_annotations
 from .fraction_rules import FractionRules, InlineFraction
+from .glyphs import box_rect, composition_characters, source_characters
 
 _TOKEN = re.compile(r"\(cid:\d+\)|[^\W\d_]+|\d+(?:\.\d+)?|[^\w\s]|\w")
 _FUNCTIONS = {"sin", "cos", "tan", "sinh", "cosh", "log", "ln", "exp", "Re", "Im"}
@@ -262,7 +258,7 @@ def _anchor_formulas(para: Any, formulas: list[Any]) -> None:
         char
         for comp in compositions
         if getattr(comp, "pdf_formula", None) is None
-        for char in _characters(comp)
+        for char in composition_characters(comp)
         if (char.char_unicode or "").strip() and not getattr(char, "vertical", False)
     ]
     if not prose or getattr(para, "vertical", False):
@@ -387,7 +383,7 @@ def _prepare_protected_annotations(
     Return clean prose, annotations and the original-to-clean source boundary map.
     """
     source = para.unicode or ""
-    chars = _source_characters(para, offsets)
+    chars = source_characters(para, offsets)
     original = list(para.pdf_paragraph_composition or [])
     attached_ids = {id(char) for pair in attachments for char in pair}
     relocated_ids = {id(mark) for _, mark in attachments}
@@ -528,7 +524,7 @@ def _prepare_protected_annotations(
         [
             (
                 (start, end),
-                _rect(char.box),
+                box_rect(char.box),
                 char.pdf_style.font_size,
                 getattr(char, "xobj_id", None),
                 intact_native.get(id(char)),
@@ -624,7 +620,7 @@ def _prepare_protected_annotations(
     if rebuilt or (not has_prose and len(reused) != len(original)):
         compositions = []
         for ci, comp in enumerate(original):
-            glyphs = _characters(comp)
+            glyphs = composition_characters(comp)
             if ci in reused or (
                 has_prose and not any(id(c) in frozen_ids for c in glyphs)
             ):

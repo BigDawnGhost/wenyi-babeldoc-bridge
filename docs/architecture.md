@@ -22,6 +22,9 @@ separate a confirmed title and its printed page number. Both rules use
 `geometry.py` for model-space rectangles, native padding and overlap. They
 do not call each other. If TOC evidence or coordinate agreement is missing,
 keep the ordinary repaired boxes; do not undo the earlier repair.
+Outside `preservation/`, these rules read glyphs only through `glyphs.py`
+and `math_accents.py`. The paragraph policies share those two modules,
+which import no stage, so a layout rule never depends on a later stage.
 
 For example, the TOC rule checks the original digit glyphs before giving them
 a number box. They need no translation or fillback placeholder. This is not

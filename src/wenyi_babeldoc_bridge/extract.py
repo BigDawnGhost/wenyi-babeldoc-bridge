@@ -9,16 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from wenyi_babeldoc_bridge import pipeline
-from wenyi_babeldoc_bridge.annotations import (
-    capture_links,
-    source_glyph_offsets,
-)
+from wenyi_babeldoc_bridge.annotations import capture_links
 from wenyi_babeldoc_bridge.fraction_rules import FractionRules
+from wenyi_babeldoc_bridge.glyphs import source_glyph_offsets
 from wenyi_babeldoc_bridge.legend_math import fixed_legend_paragraphs
-from wenyi_babeldoc_bridge.math_attachments import (
-    encoded_math_accents,
-    plan_math_marks,
-)
+from wenyi_babeldoc_bridge.math_accents import encoded_math_accents
+from wenyi_babeldoc_bridge.math_attachments import plan_math_marks
 from wenyi_babeldoc_bridge.math_fonts import fallback_fonts_by_scope
 from wenyi_babeldoc_bridge.native import can_chain_layout
 from wenyi_babeldoc_bridge.protected_objects import (

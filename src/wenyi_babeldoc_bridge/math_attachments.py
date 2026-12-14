@@ -3,148 +3,24 @@
 from __future__ import annotations
 
 import logging
-import re
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
-from functools import lru_cache
 from itertools import pairwise
 from typing import Any
 
 from . import _native
-from .annotations import _characters, _rect, _source_characters, paints_text
+from .glyphs import box_rect, composition_characters, paints_text, source_characters
+from .math_accents import ACCENTS, glyph_text, mark_text
 from .protected_objects import _variable_letter
 
 logger = logging.getLogger(__name__)
-# These are accent candidates, not replacements for the original PDF glyphs.
-_ACCENTS = frozenset(
-    unicodedata.normalize("NFKC", char).strip() for char in "^ˆ~˜ˉ¯˙¨ˇ˘"
-)
-# TeX math extension fonts can draw one of these glyphs at a code whose
-# Unicode fallback is an ordinary letter. Trust explicit PDF glyph names,
-# not a font-name or letter substitution.
-_WIDE_ACCENTS = {
-    "hatwide": "^",
-    "hatwider": "^",
-    "hatwiderr": "^",
-    "tildewide": "~",
-    "tildewider": "~",
-    "tildewiderr": "~",
-}
-_INDIRECT_REFERENCE = re.compile(r"([0-9]+)\s+[0-9]+\s+R")
-_DIFFERENCE_TOKEN = re.compile(r"/([^\s()<>\[\]{}/%]*)|([+-]?[0-9]+)|\S")
 _OPERATORS = frozenset("=<>≤≥≠±+−×÷")
 _EXPONENT_OPERATORS = frozenset("+−-×÷=")
 Attachment = tuple[Any, Any]  # Original base glyph, original attached glyph.
-
-
-def _font_scopes(page: Any) -> Iterator[tuple[int, list[Any]]]:
-    yield 0, page.pdf_font
-    for obj in page.pdf_xobject:
-        yield obj.xobj_id, obj.pdf_font
-
-
-def _wide_accents_from_differences(value: str) -> dict[int, str]:
-    value = value.strip()
-    if not (value.startswith("[") and value.endswith("]")):
-        return {}
-    # MuPDF serializes the array without comments, possibly without spaces
-    # between names. Reject unexpected tokens rather than salvaging part of a
-    # malformed encoding.
-    code = -1
-    named: dict[int, str] = {}
-    for token in _DIFFERENCE_TOKEN.finditer(value, 1, len(value) - 1):
-        name, start = token.groups()
-        if start is not None:
-            try:
-                code = int(start)
-            except ValueError:
-                return {}
-            if not 0 <= code <= 255:
-                return {}
-        elif name is None or not 0 <= code <= 255:
-            return {}
-        else:
-            if accent := _WIDE_ACCENTS.get(name):
-                named[code] = accent
-            else:
-                named.pop(code, None)
-            code += 1
-    return named
-
-
-def encoded_math_accents(pdf: Any, pages: list[Any]) -> dict[int, dict[int, str]]:
-    """Read explicit wide accent codes from the PDF that owns the IL font xrefs."""
-    xrefs = {
-        font.xref_id
-        for page in pages
-        for _, fonts in _font_scopes(page)
-        for font in fonts
-        if font.xref_id and font.xref_id > 0
-    }
-    accents = {}
-    for xref in xrefs:
-        try:
-            kind, value = pdf.xref_get_key(xref, "Encoding/Differences")
-            if kind == "xref":
-                reference = _INDIRECT_REFERENCE.fullmatch(value)
-                if reference is None:
-                    continue
-                target = int(reference[1])
-                if not 0 < target < pdf.xref_length():
-                    continue
-                value = pdf.xref_object(target)
-            elif kind != "array":
-                continue
-        except (ValueError, RuntimeError):
-            # A missing or unreadable object is not evidence of a wide accent.
-            continue
-        if named := _wide_accents_from_differences(value):
-            accents[xref] = named
-    return accents
-
-
-def _text(char: Any) -> str:
-    return unicodedata.normalize("NFKC", char.char_unicode or "").strip()
-
-
-def _mark_text(
-    page: Any, encoded_accents: dict[int, dict[int, str]] | None
-) -> Callable[[Any], str]:
-    if not encoded_accents:
-        return _text
-    encoded_fonts = {
-        (context, font.font_id): encoded_accents[font.xref_id]
-        for context, fonts in _font_scopes(page)
-        for font in fonts
-        if font.xref_id in encoded_accents
-    }
-
-    def text_of(char: Any) -> str:
-        text = _text(char)
-        codes = encoded_fonts.get((char.xobj_id, char.pdf_style.font_id))
-        code = getattr(char, "pdf_character_id", None)
-        if codes and code is not None and text not in _ACCENTS:
-            return codes.get(code, text)
-        return text
-
-    return text_of
-
-
-def math_accent_checker(pdf: Any, page: Any) -> Callable[[Any], bool]:
-    """Check PDF glyph names lazily when layout finds plausible accent geometry."""
-
-    @lru_cache(maxsize=1)
-    def encoded_text() -> Callable[[Any], str]:
-        return _mark_text(page, encoded_math_accents(pdf, [page]))
-
-    def is_accent(char: Any) -> bool:
-        return _text(char) in _ACCENTS or encoded_text()(char) in _ACCENTS
-
-    return is_accent
 
 
 def _same_context(left: Any, right: Any) -> bool:
@@ -159,7 +35,7 @@ def _math_base(
     char: Any, peers: list[Any], math_glyphs: set[int], *, accent: bool = False
 ) -> bool:
     """Require math evidence or a unique accent over an isolated variable."""
-    text = _text(char)
+    text = glyph_text(char)
     if len(text) != 1 or not _variable_letter(text):
         return False
     size = char.pdf_style.font_size
@@ -179,12 +55,12 @@ def _math_base(
     ]
     # Do not turn the last letter of a word into a mathematical variable.
     if any(
-        _text(other).isalpha()
+        glyph_text(other).isalpha()
         and max(char.box.x - other.box.x2, other.box.x - char.box.x2, 0) < size * 0.15
         for other in nearby
     ):
         return False
-    return accent or any(_text(other) in _OPERATORS for other in nearby)
+    return accent or any(glyph_text(other) in _OPERATORS for other in nearby)
 
 
 def _has_continuation(
@@ -205,7 +81,7 @@ def _has_continuation(
         if not -size * 0.1 <= gap <= size * 1.5:
             continue
         if (
-            _text(other) in _OPERATORS
+            glyph_text(other) in _OPERATORS
             or _math_base(other, peers, math_glyphs)
             or (
                 other.pdf_style.font_id == base.pdf_style.font_id
@@ -224,7 +100,7 @@ def _movable(composition: Any, text_of: Callable[[Any], str]) -> bool:
         return False
     members = [(text, c) for c in formula.pdf_character if (text := text_of(c))]
     if getattr(formula, "is_corner_mark", False) and not any(
-        text in _ACCENTS for text, _ in members
+        text in ACCENTS for text, _ in members
     ):
         return False
     # Complete native formulas stay intact. Only mark-only carriers may be split.
@@ -232,7 +108,7 @@ def _movable(composition: Any, text_of: Callable[[Any], str]) -> bool:
     # variable or constant this is still not evidence of a complete expression.
     largest = max((c.pdf_style.font_size for _, c in members), default=0)
     return len(members) == 1 or all(
-        text in _ACCENTS
+        text in ACCENTS
         or text in _OPERATORS
         or (
             len(text) == 1 and text.isalnum() and c.pdf_style.font_size <= largest * 0.8
@@ -247,7 +123,7 @@ def _isolated_in_formula(mark: Any, composition: Any) -> bool:
     if getattr(formula, "pdf_curve", None) or getattr(formula, "pdf_form", None):
         return False
     for char in formula.pdf_character:
-        if char is mark or not _text(char):
+        if char is mark or not glyph_text(char):
             continue
         size = max(mark.pdf_style.font_size, char.pdf_style.font_size)
         gap = max(mark.box.x - char.box.x2, char.box.x - mark.box.x2, 0)
@@ -279,7 +155,7 @@ def _opposed_script_bases(
         ):
             continue
         # Only an entire corner run qualifies, not an incidental part of a formula.
-        end = i + sum(bool(_text(c)) for c in upper.pdf_character)
+        end = i + sum(bool(glyph_text(c)) for c in upper.pdf_character)
         if end >= len(rows):
             continue
         lower_ci, lower_start, lower_end, lower = rows[end]
@@ -348,7 +224,7 @@ def _rewrite_source(
     bb: dict[str, Any],
     text_of: Callable[[Any], str],
 ) -> None:
-    rows = sorted(_source_characters(para, offsets), key=lambda row: row[1])
+    rows = sorted(source_characters(para, offsets), key=lambda row: row[1])
     source = para.unicode
     moved = {id(mark) for _, mark, _ in pairs}
     before: dict[int, list[Any]] = defaultdict(list)
@@ -430,7 +306,7 @@ def plan_math_marks(
     unchanged. Directory rows and existing complete formulas are not rewritten.
     """
     math_glyphs: set[int] = set()
-    text_of = _mark_text(page, encoded_accents)
+    text_of = mark_text(page, encoded_accents)
     owners: dict[int, tuple[int, Any]] = {}
     peers: dict[int, list[Any]] = {}
     opposed: dict[int, Any] = {}
@@ -438,7 +314,7 @@ def plan_math_marks(
     marks: list[tuple[int | None, Any, bool]] = []
 
     def add_mark(owner: int | None, char: Any, text: str) -> None:
-        accent = text in _ACCENTS
+        accent = text in ACCENTS
         if not getattr(char, "vertical", False) and (
             accent or (len(text) == 1 and (text.isdecimal() or _variable_letter(text)))
         ):
@@ -448,7 +324,7 @@ def plan_math_marks(
         id(char)
         for para in page.pdf_paragraph
         for comp in para.pdf_paragraph_composition
-        for char in _characters(comp)
+        for char in composition_characters(comp)
     }
     for index, para in enumerate(page.pdf_paragraph):
         if (
@@ -459,7 +335,7 @@ def plan_math_marks(
             continue
         chars = [
             row
-            for row in _source_characters(para, offsets[index])
+            for row in source_characters(para, offsets[index])
             if paints_text(row[3])
         ]
         opposed.update(_opposed_script_bases(para, chars, text_of))
@@ -482,7 +358,7 @@ def plan_math_marks(
                 bases.append((index, char))
             if ci not in movable:
                 movable[ci] = _movable(comp, text_of)
-            if movable[ci] or (text in _ACCENTS and _isolated_in_formula(char, comp)):
+            if movable[ci] or (text in ACCENTS and _isolated_in_formula(char, comp)):
                 add_mark(index, char, text)
     for char in page.pdf_character or []:
         if id(char) not in all_owned and paints_text(char):
@@ -493,7 +369,7 @@ def plan_math_marks(
     def geometry(char: Any) -> tuple[int, tuple[float, float, float, float], float]:
         return (
             contexts.setdefault(getattr(char, "xobj_id", None), len(contexts)),
-            _rect(char.box),
+            box_rect(char.box),
             char.pdf_style.font_size or 0,
         )
 

@@ -35,6 +35,8 @@ def check_package_files(installed: Distribution) -> None:
         "native",
         "ir_projection",
         "math_fonts",
+        "glyphs",
+        "math_accents",
         "pipeline",
         "extract",
         "fillback",
