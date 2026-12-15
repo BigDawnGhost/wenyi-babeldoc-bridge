@@ -1,33 +1,29 @@
 ## English
 
-BabelDOC Bridge 0.3.1 updates the PDF engine from BabelDOC 0.8.1 to 0.8.2 and tells clients when a saved session can no longer be used. This release updates the optional Wenyi Desktop plugin and the `wenyi-babeldoc-bridge` Python package. It does not require a change to the Wenyi HTTP client.
+BabelDOC Bridge 0.3.2 fixes PDF extraction that left out visible text when BabelDOC marked it as possibly covered by a graphic. This release updates the optional Wenyi Desktop plugin and the `wenyi-babeldoc-bridge` Python package. It does not require a change to the Wenyi HTTP client.
 
-### Changes
+### Fixes
 
-- **BabelDOC 0.8.2:** Extraction, layout and rendering work as in 0.8.1. The bridge no longer creates BabelDOC's translation cache `cache.v1.db`, which it never used.
-- **Sessions that cannot be used:** `GET /session/{id}` and `/fillback` return HTTP 410 instead of 500 when the saved files of a session are missing, damaged or belong to other versions. A retry cannot help, so clients can stop at once and extract the PDF again. HTTP 500 now means another failure, after which the session may still be usable.
-- **Cleared session directories:** If the system clears the directory of a session while the bridge runs, the bridge answers 404 `session not found`. Before, every request for that session failed until the bridge was restarted.
-- **Python programs:** The Wenyi SDK can use the bridge with `wy.PdfBridge()`. See [PDF files](https://bigdawnghost.github.io/wenyi/sdk/manual/pdf) in its documentation.
+- **Text under highlights and comments:** BabelDOC 0.8 marks glyphs that a graphic drawn later may cover. The bridge dropped all of them without checking, so a highlighted line partly covered by a flattened comment was left out of extraction, and after fillback its original text was drawn over the translation. The bridge now runs BabelDOC's own check, as BabelDOC's pipeline does: only pages with such marks are rendered, and text that remains visible is kept and translated.
+- **Text hidden under opaque boxes:** Text that is really covered was already left untranslated, but it stayed in the text layer of the output PDF, where it could be selected, copied or found by search. It is now removed. If a page cannot be checked, its marked text is extracted as ordinary text and the service log records a warning.
 
 ### Upgrade notes
 
-- **Sessions:** Finish active tasks before updating. The new engine cannot restore sessions of BabelDOC 0.8.1; extract the original PDF again to start a new session. Programs that use `wy.PdfBridge` do this by themselves.
-- **Installation:** Update the plugin in Wenyi Desktop Settings. For a manual installation, use Python 3.11–3.13, install `wenyi-babeldoc-bridge==0.3.1`, run `uv pip check`, then restart the bridge. A Wenyi client on Python 3.10 can still connect to the newer bridge over HTTP.
+- **Sessions:** Sessions created by 0.3.1 can still be filled back after the update, with the same paragraphs. The fix applies to PDFs extracted with 0.3.2; to apply it to a PDF you already extracted, extract it again.
+- **Installation:** Update the plugin in Wenyi Desktop Settings. For a manual installation, use Python 3.11–3.13, install `wenyi-babeldoc-bridge==0.3.2`, run `uv pip check`, then restart the bridge. A Wenyi client on Python 3.10 can still connect to the newer bridge over HTTP.
 
 ---
 
 ## 中文
 
-BabelDOC Bridge 0.3.1 将 PDF 引擎从 BabelDOC 0.8.1 升级到 0.8.2，并在已保存的会话无法再使用时明确告知客户端。本次发布更新可选的 Wenyi Desktop 插件和 `wenyi-babeldoc-bridge` Python 包，无需修改 Wenyi HTTP 客户端。
+BabelDOC Bridge 0.3.2 修复了 PDF 提取遗漏可见文字的问题：这些文字被 BabelDOC 标记为可能被图形盖住。本次发布更新可选的 Wenyi Desktop 插件和 `wenyi-babeldoc-bridge` Python 包，无需修改 Wenyi HTTP 客户端。
 
-### 变更
+### 问题修复
 
-- **BabelDOC 0.8.2：** 提取、排版和生成 PDF 的结果与 0.8.1 相同。bridge 不再创建 BabelDOC 的翻译缓存 `cache.v1.db`，它本来也用不到这个文件。
-- **无法使用的会话：** 会话保存的文件缺失、损坏或属于其他版本时，`GET /session/{id}` 和 `/fillback` 返回 HTTP 410，不再返回 500。重试没有用，客户端可以立即停止，重新提取 PDF。现在 HTTP 500 表示其他故障，会话可能仍然可用。
-- **会话目录被清理：** 如果 bridge 运行期间系统清理了某个会话的目录，bridge 会返回 404 `session not found`。以前，这个会话的所有请求都会失败，直到重启 bridge。
-- **Python 程序：** Wenyi SDK 可以通过 `wy.PdfBridge()` 使用 bridge，见其文档中的 [PDF 文件](https://bigdawnghost.github.io/wenyi/zh/sdk/manual/pdf)。
+- **高亮和批注下的文字：** BabelDOC 0.8 会标出可能被后绘制的图形盖住的字形。bridge 以前不加检查就全部丢弃，因此被拍平批注盖住一部分的高亮行会在提取时漏掉，回填后原文还会压在译文上。现在 bridge 与 BabelDOC 自身的流水线一样，运行 BabelDOC 自带的检查：只渲染含有这类标记的页面，仍然可见的文字会保留并翻译。
+- **被不透明方框盖住的文字：** 确实被盖住的文字以前已不翻译，但仍留在输出 PDF 的文本层中，可以被选中、复制或搜索到。现在这些文字会被删除。如果某页无法检查，其中被标记的文字按普通文字提取，并在服务日志中记录一条警告。
 
 ### 升级说明
 
-- **会话：** 请先完成进行中的任务，再升级。新引擎不能恢复 BabelDOC 0.8.1 的会话；请从原始 PDF 重新提取，建立新会话。使用 `wy.PdfBridge` 的程序会自动重新提取。
-- **安装：** Desktop 用户可在 Wenyi Desktop 设置中更新插件。手动安装请使用 Python 3.11–3.13，安装 `wenyi-babeldoc-bridge==0.3.1`，运行 `uv pip check`，再重启 bridge。使用 Python 3.10 的 Wenyi 客户端仍可通过 HTTP 连接新版 bridge。
+- **会话：** 升级后，0.3.1 建立的会话仍可回填，段落不变。此修复只作用于用 0.3.2 提取的 PDF；要让已提取的 PDF 也得到修复，请重新提取。
+- **安装：** Desktop 用户可在 Wenyi Desktop 设置中更新插件。手动安装请使用 Python 3.11–3.13，安装 `wenyi-babeldoc-bridge==0.3.2`，运行 `uv pip check`，再重启 bridge。使用 Python 3.10 的 Wenyi 客户端仍可通过 HTTP 连接新版 bridge。
