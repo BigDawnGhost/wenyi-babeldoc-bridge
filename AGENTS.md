@@ -57,11 +57,14 @@ uvx --from ruff==0.12.7 ruff check .
 uvx --from ruff==0.12.7 ruff format --check .
 ```
 
-安装 `docs/zh/installation.md` 验证一节所列的开发依赖后运行轻量测试：
+安装 `docs/zh/installation.md` 验证一节所列的开发依赖后，在上面的 `.venv` 中运行全范围类型检查和轻量测试：
 
 ```bash
+uvx --from pyright==1.1.412 pyright --project pyrightconfig.json --warnings
 PYTHONPATH=src python -m unittest discover -s tests -p 'test_*.py'
 ```
+
+类型检查要求零错误、零警告；CI 不运行 Pyright，不能代替这一步。可编辑安装会把原生扩展编进 `src/`。不要用 `--pythonpath` 指向其他环境，也不要把缺少开发依赖或原生扩展造成的诊断当作环境问题放过：先补齐环境，再重新检查。
 
 真实 BabelDOC 验证需要独立环境和明确提供的 PDF；默认不要处理、读取或提交用户私有 PDF。涉及 IL、排版或页面选择时，使用公版或合成样例分别验证：
 
@@ -77,7 +80,7 @@ PYTHONPATH=src python -m unittest discover -s tests -p 'test_*.py'
 - 捕获宽泛异常仅限 BabelDOC 兼容降级或 HTTP 错误边界；新增时应保留清晰错误信息，避免伪装成功。
 - 不提交虚拟环境、session、生成 PDF、真实书籍、缓存或调试产物。
 - 工作区可能有用户改动；只暂存当前任务文件，不清理或覆盖无关内容。
-- 提交前至少运行 Ruff check、Ruff format check、轻量测试和 `git diff --check`。只有用户明确要求时才提交或推送，提交信息使用 Conventional Commits。
+- 提交前至少运行 Ruff check、Ruff format check、Pyright、轻量测试和 `git diff --check`。只有用户明确要求时才提交或推送，提交信息使用 Conventional Commits。
 
 ## Git 与发布
 

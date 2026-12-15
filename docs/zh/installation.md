@@ -122,7 +122,7 @@ python scripts/native_materials.py
 及发布脚本的可选依赖；它们不是新增的服务运行依赖：
 
 ```bash
-uv pip install --python .venv/bin/python 'setuptools>=77' 'setuptools-scm>=8' 'setuptools-rust>=1.11' fonttools shapely tomli
+uv pip install --python .venv/bin/python 'setuptools>=77' 'setuptools-scm>=8' 'setuptools-rust>=1.11' fonttools pyyaml shapely tomli
 uvx --from ruff==0.12.7 ruff check .
 uvx --from ruff==0.12.7 ruff format --check .
 uvx --from pyright==1.1.412 pyright --project pyrightconfig.json --warnings
