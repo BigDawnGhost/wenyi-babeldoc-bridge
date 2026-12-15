@@ -140,7 +140,7 @@ environment. Build tools and optional release-script dependencies must be presen
 for type resolution; they are not new service dependencies:
 
 ```bash
-uv pip install --python .venv/bin/python 'setuptools>=77' 'setuptools-scm>=8' 'setuptools-rust>=1.11' fonttools shapely tomli
+uv pip install --python .venv/bin/python 'setuptools>=77' 'setuptools-scm>=8' 'setuptools-rust>=1.11' fonttools pyyaml shapely tomli
 uvx --from ruff==0.12.7 ruff check .
 uvx --from ruff==0.12.7 ruff format --check .
 uvx --from pyright==1.1.412 pyright --project pyrightconfig.json --warnings
