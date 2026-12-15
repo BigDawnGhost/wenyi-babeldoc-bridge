@@ -217,11 +217,9 @@ class FrontContentsTests(unittest.TestCase):
         os.environ.get("WENYI_BABELDOC_INTEGRATION") == "1", "real bridge"
     )
     def test_translated_titles_do_not_own_printed_numbers_or_their_links(self):
-        from wenyi_babeldoc_bridge.pipeline import (
-            fillback_session,
-            restore_session_with_docs,
-        )
+        from wenyi_babeldoc_bridge.fillback import fillback_session
         from wenyi_babeldoc_bridge.probe_extract import create_session
+        from wenyi_babeldoc_bridge.sessions import restore_session_with_docs
 
         labels = ("42", "42", "37")
         titles = ("First section", "Another section", "Final section")

@@ -7,7 +7,7 @@ import re
 from statistics import median
 from typing import Any
 
-from wenyi_babeldoc_bridge.annotations import _characters, paints_text
+from wenyi_babeldoc_bridge.glyphs import composition_characters, paints_text
 from wenyi_babeldoc_bridge.schema import row_range_errors
 
 _CID = re.compile(r"\(cid:(\d+)\)")
@@ -52,7 +52,7 @@ def capture_list_rows(
     chars = [
         char
         for comp in para.pdf_paragraph_composition or []
-        for char in _characters(comp)
+        for char in composition_characters(comp)
         if (char.char_unicode or "").strip()
     ]
     sizes = [

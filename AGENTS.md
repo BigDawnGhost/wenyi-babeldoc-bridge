@@ -15,8 +15,9 @@
 ## 目录地图
 
 - `src/wenyi_babeldoc_bridge/server.py`：FastAPI 入口、上传文件、内存 session 注册表、错误映射和清理。
-- `src/wenyi_babeldoc_bridge/pipeline.py`：BabelDOC 私有 IL 流程、段落抽取、译文注入、排版和 PDF 生成。
+- `src/wenyi_babeldoc_bridge/pipeline.py`：加载固定版本的 BabelDOC 并构建其配置；`extract.py`：段落抽取与冻结 session；`fillback.py`：向冻结图的新副本注入译文、排版并生成 PDF；`sessions.py`：session 快照的原子提交、校验与恢复。
 - `src/wenyi_babeldoc_bridge/native.py`：原生流程适配；`ir_projection.py`：强类型 IR 与 Python 策略对象之间的投影；`rust/`：固定上游 crate 的 PyO3 入口、快照恢复和原生排版写出。
+- `src/wenyi_babeldoc_bridge/glyphs.py`、`math_accents.py`：分段前后共用的字形读取与数学重音识别，不导入任何阶段。
 - `src/wenyi_babeldoc_bridge/preservation/`：原生分段之前的版面框策略；阶段边界与新增规则的验证要求见 `docs/zh/architecture.md`。
 - `src/wenyi_babeldoc_bridge/schema.py`：`paragraphs.json` / `translations.json` 的纯数据模型、稳定 ID 与验证函数。
 - `src/wenyi_babeldoc_bridge/smoke_client.py`：通过真实 HTTP 执行 extract → fillback → delete 的冒烟客户端。
@@ -27,7 +28,7 @@
 
 ## 架构与状态不变量
 
-- 正式调用路径保持 `Wenyi HTTP client → FastAPI server → pipeline → BabelDOC`；schema 层不得反向依赖 server 或 pipeline。
+- 正式调用路径保持 `Wenyi HTTP client → FastAPI server → extract / fillback / sessions → BabelDOC`；schema 层不得反向依赖 server 或这些流程模块。
 - `/extract` 创建 session，并持久化后续 `/fillback` 必须复用的原始 IL、修正后 PDF、MediaBox、段落索引、页面范围和版本信息。`session.json` 必须最后原子提交，只有完整快照可以跨进程恢复。
 - session 恢复不得加载或执行版面模型。恢复压缩原生图前校验路径、哈希、Python/BabelDOC 版本及引擎提交；旧 pickle/JSON 会话拒绝恢复并要求重新抽取，不反序列化 pickle。
 - fillback 会修改 IL，因此每次请求必须从冻结快照加载新副本，不能复用上一次已经注入或排版的对象。失败重试必须保持幂等。

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pymupdf
 
-from ..math_attachments import math_accent_checker
+from ..math_accents import math_accent_checker
 from . import toc
 from .boxes import repair_layout_boxes
 from .geometry import Detection

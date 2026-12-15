@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace as NS
 
-from wenyi_babeldoc_bridge.annotations import source_glyph_offsets
+from wenyi_babeldoc_bridge.glyphs import source_glyph_offsets
 
 
 def paragraph(lines):

@@ -8,6 +8,8 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parents[1] / "src"
 BRIDGE = SRC / "wenyi_babeldoc_bridge"
 PRESERVATION = BRIDGE / "preservation"
+# Modules that read glyphs for both layout repair and paragraph policies.
+SHARED = {"glyphs", "math_accents"}
 
 
 def imported_names(path: Path) -> set[str]:
@@ -48,15 +50,15 @@ class PreservationBoundaries(unittest.TestCase):
         self.assertTrue((PRESERVATION / "layout.py").is_file())
         for path in PRESERVATION.rglob("*.py"):
             names = imported_names(path)
-            upstream = children(names, BRIDGE.name) & {
-                "native",
-                "pipeline",
-                "server",
-                "rows",
-                "lists",
-                "protected_objects",
-            }
-            self.assertFalse(upstream, (path.name, upstream))
+            # Only glyph readers shared with later stages; never a caller,
+            # a paragraph policy or the fillback side.
+            outside = children(names, BRIDGE.name) - {"preservation"}
+            self.assertTrue(outside <= SHARED, (path.name, outside - SHARED))
             if path.stem in {"boxes", "toc", "geometry"}:
                 siblings = children(names, f"{BRIDGE.name}.preservation")
                 self.assertTrue(siblings <= {"geometry"}, (path.name, siblings))
+
+    def test_shared_glyph_readers_depend_on_no_stage(self):
+        for module in sorted(SHARED):
+            names = imported_names(BRIDGE / f"{module}.py")
+            self.assertEqual(children(names, BRIDGE.name), set(), module)

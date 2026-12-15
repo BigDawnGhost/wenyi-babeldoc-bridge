@@ -279,7 +279,7 @@ class ProtectedObjectTests(unittest.TestCase):
                     )
 
     def test_native_formula_seed_does_not_freeze_adjacent_prose(self):
-        from wenyi_babeldoc_bridge.annotations import source_glyph_offsets
+        from wenyi_babeldoc_bridge.glyphs import source_glyph_offsets
 
         para, chars, fonts, bb = self.paragraph("当x<1时继续。", math_letters="")
         offsets = source_glyph_offsets(para)
@@ -634,7 +634,7 @@ class ProtectedObjectTests(unittest.TestCase):
         self.assertEqual(items[0]["object_source"], "η")
 
     def test_protection_uses_complete_nfkc_glyph_spans(self):
-        from wenyi_babeldoc_bridge.annotations import source_glyph_offsets
+        from wenyi_babeldoc_bridge.glyphs import source_glyph_offsets
 
         for spelling in ("´", "¨", "¯", "ﬃ", "𝜂", "a+b"):
             with self.subTest(spelling=spelling):
@@ -661,7 +661,7 @@ class ProtectedObjectTests(unittest.TestCase):
                 self.assertIs(formula.pdf_character[0], chars[1])
 
     def test_nfkc_native_formula_keeps_original_glyph_and_attached_graphics(self):
-        from wenyi_babeldoc_bridge.annotations import source_glyph_offsets
+        from wenyi_babeldoc_bridge.glyphs import source_glyph_offsets
 
         para, chars, fonts, bb = self.paragraph("A´!", math_letters="")
         para.unicode = unicodedata.normalize("NFKC", para.unicode)
@@ -839,7 +839,7 @@ class ProtectedObjectTests(unittest.TestCase):
         self.assertEqual(formula.y_offset, 5)
 
     def test_baseline_keeps_tall_glyphs_subscripts_and_graphics_together(self):
-        from wenyi_babeldoc_bridge.annotations import source_glyph_offsets
+        from wenyi_babeldoc_bridge.glyphs import source_glyph_offsets
 
         para, chars, fonts, bb = self.paragraph("Given x+1<2.", math_letters="x")
         chars[6].box.y += 5

@@ -8,8 +8,8 @@ Bridge 通过 HTTP 提供一套 PDF 引擎。目录项、图例和普通段落�
 | 阶段 | 负责模块（相对 `src/wenyi_babeldoc_bridge/`） | 允许的改动 |
 | --- | --- | --- |
 | 原生分段前 | `native.LayoutParser` 调用 `preservation/layout.py` | 只改模型检测框。可读原 PDF 证据和原生字形；不改字形文字，不分配段落 ID，不创建翻译单元。 |
-| 原生分段后 | `pipeline.py` 编排 `rows.py`、`lists.py`、`annotations.py`、`protected_objects.py` 和数学规则 | 针对已有段落身份记录行边界、固定字形、标注及其偏移，不再次切分页面。 |
-| 回填 | `pipeline.fillback_session`、行与标注注入、原生排版和写出 | 将校验过的译文应用到冻结图的新副本，按输出选页恢复链接。恢复会话时不重新识别目录、不加载版面模型。 |
+| 原生分段后 | `extract.py` 编排 `rows.py`、`lists.py`、`annotations.py`、`protected_objects.py` 和数学规则 | 针对已有段落身份记录行边界、固定字形、标注及其偏移，不再次切分页面。 |
+| 回填 | `fillback.fillback_session`、行与标注注入、原生排版和写出 | 将校验过的译文应用到冻结图的新副本，按输出选页恢复链接。恢复会话时不重新识别目录、不加载版面模型。 |
 
 ## 原生分段前
 
@@ -17,7 +17,9 @@ Bridge 通过 HTTP 提供一套 PDF 引擎。目录项、图例和普通段落�
 `preservation/layout.py` 统一决定：先由 `boxes.py` 局部修复截断单词、图注和重音，
 再由 `toc.py` 分开有充分证据的目录标题和印刷页码。两者共用 `geometry.py` 中的
 模型坐标、原生框外扩取整和相交判断，不相互调用。目录证据不足或坐标不一致时，
-保留普通修框的结果，不撤销前一条规则。
+保留普通修框的结果，不撤销前一条规则。`preservation/` 之外只通过 `glyphs.py` 和
+`math_accents.py` 读取字形；分段后的规则也共用这两个模块，它们不导入任何阶段，
+因此版式规则不会依赖后面的阶段。
 
 例如，目录规则先核对原始数字字形，再给页码单独的数字框，因此不需要翻译页码，
 也不需要回填占位符。这和 `rows` 不同：前者把标题交给原生引擎分段，

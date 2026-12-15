@@ -122,7 +122,7 @@ class BabelDOCIntegrationTests(unittest.TestCase):
         from babeldoc.format.pdf.document_il.il_version_1 import Box, PageLayout
         from fastapi.testclient import TestClient
 
-        from wenyi_babeldoc_bridge import pipeline, server
+        from wenyi_babeldoc_bridge import extract, pipeline, server
 
         class FixedLayout:
             def __init__(self, config):
@@ -186,7 +186,7 @@ class BabelDOCIntegrationTests(unittest.TestCase):
                 ):
                     root = Path(directory)
                     real = getattr(
-                        pipeline,
+                        extract,
                         "source_glyph_offsets"
                         if stage == "source_mapping"
                         else "prepare_protected_annotations",
@@ -204,14 +204,14 @@ class BabelDOCIntegrationTests(unittest.TestCase):
                         patch.object(server, "_SESSIONS", {}),
                         patch.object(pipeline, "require_babeldoc", return_value=native),
                         patch.object(
-                            pipeline,
+                            extract,
                             "source_glyph_offsets"
                             if stage == "source_mapping"
                             else "prepare_protected_annotations",
                             side_effect=fail_mapping,
                         ),
                         self.assertLogs(
-                            "wenyi_babeldoc_bridge.pipeline", level="WARNING"
+                            "wenyi_babeldoc_bridge.extract", level="WARNING"
                         ),
                         TestClient(server.app) as client,
                     ):
@@ -277,15 +277,15 @@ class BabelDOCIntegrationTests(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         from wenyi_babeldoc_bridge import server
-        from wenyi_babeldoc_bridge.pipeline import (
-            load_session_docs,
-            persist_session_snapshot,
-            require_babeldoc,
-        )
+        from wenyi_babeldoc_bridge.pipeline import require_babeldoc
         from wenyi_babeldoc_bridge.schema import (
             ParagraphUnit,
             is_numeric_text,
             is_passthrough_paragraph,
+        )
+        from wenyi_babeldoc_bridge.sessions import (
+            load_session_docs,
+            persist_session_snapshot,
         )
 
         cells = [
@@ -821,12 +821,12 @@ class BabelDOCIntegrationTests(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         from wenyi_babeldoc_bridge import server
-        from wenyi_babeldoc_bridge.pipeline import (
+        from wenyi_babeldoc_bridge.pipeline import require_babeldoc
+        from wenyi_babeldoc_bridge.schema import ParagraphUnit
+        from wenyi_babeldoc_bridge.sessions import (
             load_session_docs,
             persist_session_snapshot,
-            require_babeldoc,
         )
-        from wenyi_babeldoc_bridge.schema import ParagraphUnit
 
         class FixedLayout:
             def __init__(self, config):

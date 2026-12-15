@@ -5,12 +5,9 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace as NS
 
-from wenyi_babeldoc_bridge.annotations import _characters, source_glyph_offsets
-from wenyi_babeldoc_bridge.math_attachments import (
-    encoded_math_accents,
-    math_accent_checker,
-    plan_math_marks,
-)
+from wenyi_babeldoc_bridge.glyphs import composition_characters, source_glyph_offsets
+from wenyi_babeldoc_bridge.math_accents import encoded_math_accents, math_accent_checker
+from wenyi_babeldoc_bridge.math_attachments import plan_math_marks
 from wenyi_babeldoc_bridge.math_fonts import fallback_font_ids, fallback_fonts_by_scope
 from wenyi_babeldoc_bridge.protected_objects import prepare_protected_annotations
 
@@ -389,7 +386,7 @@ class MathAttachmentTests(unittest.TestCase):
             {
                 id(c)
                 for comp in para.pdf_paragraph_composition
-                for c in _characters(comp)
+                for c in composition_characters(comp)
                 if c.char_unicode.strip()
             },
         )
@@ -582,7 +579,7 @@ class MathAttachmentTests(unittest.TestCase):
             [
                 id(c)
                 for comp in para.pdf_paragraph_composition
-                for c in _characters(comp)
+                for c in composition_characters(comp)
             ].count(id(mark)),
             1,
         )

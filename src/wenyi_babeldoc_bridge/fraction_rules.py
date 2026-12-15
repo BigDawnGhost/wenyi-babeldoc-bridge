@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
-from .annotations import _rect, _visible_rect, paints_text
+from .glyphs import box_rect, paints_text, visible_rect
 
 _MASK_KEY_ALIASES = {
     "IM": "ImageMask",
@@ -109,7 +109,7 @@ def _fits_rule(rule: Any, numerator: Any, denominator: Any, body_size: float) ->
     size = max(numerator.pdf_style.font_size, denominator.pdf_style.font_size)
     if not 0 < size <= body_size * 0.85:
         return False
-    x, y, x2, y2 = _rect(rule.box)
+    x, y, x2, y2 = box_rect(rule.box)
     if thickness := getattr(rule, "horizontal_stroke_thickness", None):
         y -= thickness / 2
         y2 += thickness / 2
@@ -123,7 +123,7 @@ def _fits_rule(rule: Any, numerator: Any, denominator: Any, body_size: float) ->
             or not size * 0.85 <= glyph.pdf_style.font_size <= size
         ):
             return False
-        a, b, c, d = _visible_rect(glyph)
+        a, b, c, d = visible_rect(glyph)
         overlap = min(c, x2) - max(a, x)
         gap = b - y2 if above else y - d
         if overlap < max(c - a, width) * 0.65 or not 0 <= gap <= size * 0.5:
@@ -146,7 +146,7 @@ class FractionRules:
                     if getattr(obj, "horizontal_stroke_thickness", None) is None:
                         continue
                 else:
-                    x, y, x2, y2 = _rect(obj.box)
+                    x, y, x2, y2 = box_rect(obj.box)
                     if not 0 < y2 - y <= (x2 - x) * 0.25 or not _is_solid_inline_mask(
                         obj
                     ):

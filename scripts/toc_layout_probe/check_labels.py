@@ -16,8 +16,9 @@ from unittest.mock import patch
 import pymupdf
 from samples.fetch_samples import matches
 
-from wenyi_babeldoc_bridge.pipeline import fillback_session, restore_session_with_docs
+from wenyi_babeldoc_bridge.fillback import fillback_session
 from wenyi_babeldoc_bridge.probe_extract import create_session
+from wenyi_babeldoc_bridge.sessions import restore_session_with_docs
 
 SAMPLES = Path(__file__).with_name("samples")
 # Right edges measured on the originals, independent of the recognizer.

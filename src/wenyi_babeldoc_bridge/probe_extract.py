@@ -9,7 +9,8 @@ import shutil
 import uuid
 from pathlib import Path
 
-from wenyi_babeldoc_bridge.pipeline import ExtractSession, extract_to_session
+from wenyi_babeldoc_bridge.extract import extract_to_session
+from wenyi_babeldoc_bridge.sessions import ExtractSession
 
 
 def create_session(pdf: Path, pages: str | None, out: Path) -> ExtractSession:

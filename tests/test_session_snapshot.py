@@ -22,19 +22,21 @@ from _session_fakes import (
 from fastapi.testclient import TestClient
 
 from wenyi_babeldoc_bridge import pipeline, server
-from wenyi_babeldoc_bridge.pipeline import (
+from wenyi_babeldoc_bridge.fillback import _strip_debug_overlays, fillback_session
+from wenyi_babeldoc_bridge.pipeline import debug_enabled
+from wenyi_babeldoc_bridge.schema import (
+    ParagraphDocument,
+    ParagraphUnit,
+    is_debug_overlay_paragraph,
+)
+from wenyi_babeldoc_bridge.sessions import (
     SESSION_IL_NAME,
     ExtractSession,
-    _debug_enabled,
-    _is_debug_overlay_paragraph,
-    _strip_debug_overlays,
     _validate_docs_against_paragraphs,
-    fillback_session,
     load_session_docs,
     persist_session_snapshot,
     restore_session,
 )
-from wenyi_babeldoc_bridge.schema import ParagraphDocument, ParagraphUnit
 
 
 class SessionSnapshotTests(unittest.TestCase):
@@ -132,7 +134,7 @@ class SessionSnapshotTests(unittest.TestCase):
                     "wenyi_babeldoc_bridge.pipeline.require_babeldoc", return_value={}
                 ),
                 patch(
-                    "wenyi_babeldoc_bridge.pipeline._build_translation_config",
+                    "wenyi_babeldoc_bridge.pipeline.build_translation_config",
                     return_value=("cfg", "pm"),
                 ) as build_config,
             ):
@@ -161,7 +163,7 @@ class SessionSnapshotTests(unittest.TestCase):
                 patch.object(server, "_SESSIONS", {}),
                 patch.object(pipeline, "require_babeldoc", return_value={}),
                 patch.object(
-                    pipeline, "_build_translation_config", return_value=("cfg", "pm")
+                    pipeline, "build_translation_config", return_value=("cfg", "pm")
                 ),
                 ThreadPoolExecutor(max_workers=2) as pool,
             ):
@@ -227,7 +229,7 @@ class SessionSnapshotTests(unittest.TestCase):
                     patch.object(pipeline, "require_babeldoc", return_value={}),
                     patch.object(
                         pipeline,
-                        "_build_translation_config",
+                        "build_translation_config",
                         return_value=("cfg", "pm"),
                     ),
                 ):
@@ -322,7 +324,7 @@ class SessionSnapshotTests(unittest.TestCase):
                         return_value={},
                     ),
                     patch(
-                        "wenyi_babeldoc_bridge.pipeline._build_translation_config",
+                        "wenyi_babeldoc_bridge.pipeline.build_translation_config",
                         return_value=("cfg", "pm"),
                     ),
                 ):
@@ -353,7 +355,7 @@ class SessionSnapshotTests(unittest.TestCase):
                         return_value={},
                     ),
                     patch(
-                        "wenyi_babeldoc_bridge.pipeline._build_translation_config",
+                        "wenyi_babeldoc_bridge.pipeline.build_translation_config",
                         return_value=("cfg", "pm"),
                     ),
                 ):
@@ -369,13 +371,13 @@ class SessionSnapshotTests(unittest.TestCase):
             root = Path(directory)
             session = self._make_session(root)
             with patch(
-                "wenyi_babeldoc_bridge.pipeline._babeldoc_version",
+                "wenyi_babeldoc_bridge.pipeline.babeldoc_version",
                 return_value="0.8.1",
             ):
                 persist_session_snapshot(session)
             with (
                 patch(
-                    "wenyi_babeldoc_bridge.pipeline._babeldoc_version",
+                    "wenyi_babeldoc_bridge.pipeline.babeldoc_version",
                     return_value="0.8.2",
                 ),
             ):
@@ -416,11 +418,11 @@ class SessionSnapshotTests(unittest.TestCase):
             typeset = self._configure_fillback(session)
             with (
                 patch(
-                    "wenyi_babeldoc_bridge.pipeline.inject_paragraph_translation",
+                    "wenyi_babeldoc_bridge.fillback.inject_paragraph_translation",
                     side_effect=lambda bb, para, text: [para],
                 ) as inject,
                 patch(
-                    "wenyi_babeldoc_bridge.pipeline.inject_aligned_translation"
+                    "wenyi_babeldoc_bridge.fillback.inject_aligned_translation"
                 ) as inject_aligned,
             ):
                 for _ in range(2):
@@ -482,7 +484,7 @@ class SessionSnapshotTests(unittest.TestCase):
                     return [para]
 
                 with patch(
-                    "wenyi_babeldoc_bridge.pipeline.inject_paragraph_translation",
+                    "wenyi_babeldoc_bridge.fillback.inject_paragraph_translation",
                     side_effect=inject,
                 ) as inject_mock:
                     for _ in range(2):
@@ -520,7 +522,7 @@ class SessionSnapshotTests(unittest.TestCase):
                     "wenyi_babeldoc_bridge.pipeline.require_babeldoc", return_value={}
                 ),
                 patch(
-                    "wenyi_babeldoc_bridge.pipeline._build_translation_config",
+                    "wenyi_babeldoc_bridge.pipeline.build_translation_config",
                     return_value=("cfg", "pm"),
                 ),
             ):
@@ -599,7 +601,7 @@ class SessionSnapshotTests(unittest.TestCase):
 
             with (
                 patch(
-                    "wenyi_babeldoc_bridge.pipeline.inject_paragraph_translation",
+                    "wenyi_babeldoc_bridge.fillback.inject_paragraph_translation",
                     inject,
                 ),
                 patch.dict(os.environ, {"WENYI_BABELDOC_DEBUG": "0"}),
@@ -673,7 +675,7 @@ class SessionSnapshotTests(unittest.TestCase):
                     return [para]
 
                 with patch(
-                    "wenyi_babeldoc_bridge.pipeline.inject_paragraph_translation",
+                    "wenyi_babeldoc_bridge.fillback.inject_paragraph_translation",
                     side_effect=inject,
                 ) as inject_mock:
                     for _ in range(2):
@@ -753,9 +755,8 @@ class SessionSnapshotTests(unittest.TestCase):
             )
             typeset = self._configure_fillback(session)
             with (
-                patch.object(
-                    pipeline,
-                    "inject_paragraph_translation",
+                patch(
+                    "wenyi_babeldoc_bridge.fillback.inject_paragraph_translation",
                     side_effect=lambda bb, para, text: [para],
                 ) as inject,
                 self.assertRaisesRegex(RuntimeError, "missing editable.*0:1"),
@@ -796,15 +797,15 @@ class DebugFlagTests(unittest.TestCase):
             if key != "WENYI_BABELDOC_DEBUG"
         }
         with patch.dict(os.environ, env, clear=True):
-            self.assertFalse(_debug_enabled())
+            self.assertFalse(debug_enabled())
 
     def test_debug_overlay_can_be_opted_in(self):
         with patch.dict(os.environ, {"WENYI_BABELDOC_DEBUG": "1"}):
-            self.assertTrue(_debug_enabled())
+            self.assertTrue(debug_enabled())
         with patch.dict(os.environ, {"WENYI_BABELDOC_DEBUG": "true"}):
-            self.assertTrue(_debug_enabled())
+            self.assertTrue(debug_enabled())
         with patch.dict(os.environ, {"WENYI_BABELDOC_DEBUG": "0"}):
-            self.assertFalse(_debug_enabled())
+            self.assertFalse(debug_enabled())
 
     def test_debug_overlay_paragraphs_are_stripped(self):
         overlay = _FakeOverlayParagraph(
@@ -829,8 +830,8 @@ class DebugFlagTests(unittest.TestCase):
             ]
         )
 
-        self.assertTrue(_is_debug_overlay_paragraph(overlay))
-        self.assertFalse(_is_debug_overlay_paragraph(body))
+        self.assertTrue(is_debug_overlay_paragraph(overlay))
+        self.assertFalse(is_debug_overlay_paragraph(body))
         self.assertEqual(_strip_debug_overlays(docs), 1)
         self.assertEqual(docs.page[0].pdf_paragraph, [body])
         self.assertEqual(len(docs.page[0].pdf_rectangle), 1)

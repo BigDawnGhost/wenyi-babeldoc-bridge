@@ -5,7 +5,7 @@ from __future__ import annotations
 from math import ceil, floor
 from typing import Any
 
-from ..annotations import _visible_rect
+from ..glyphs import visible_rect
 
 Detection = tuple[tuple[tuple[int, float], ...], float, str]
 Rect = tuple[float, float, float, float]
@@ -17,7 +17,7 @@ def detection_bounds(box: Detection) -> Rect:
 
 
 def model_rect(char: Any, page_height: int) -> Rect:
-    x, y, x2, y2 = _visible_rect(char)
+    x, y, x2, y2 = visible_rect(char)
     return x, page_height - y2, x2, page_height - y
 
 
