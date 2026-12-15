@@ -30,6 +30,18 @@ whereas `rows` marks items *inside an existing paragraph*. Keep the [contents
 eligibility and client-visible behavior](api.md#structured-item-rows) in the
 API contract.
 
+Between these repairs and paragraph finding, `native.ParagraphFinder` runs
+BabelDOC's own occluded-text stage, as the upstream pipeline does. It is not a
+layout rule. The parser marks glyphs that an opaque graphic drawn later may
+cover. Only on pages with such marks, the stage renders the page with and
+without them and removes the glyphs whose removal leaves the render unchanged,
+so covered text is neither translated nor kept in the output text layer.
+Visible text under a highlight or a flattened comment is kept. When a page
+cannot be rebuilt faithfully, its marked glyphs are extracted as ordinary
+text; when rendering fails, extraction continues the same way and the service
+log records a warning. Do not add a second hidden-text heuristic here; the
+thresholds belong to BabelDOC.
+
 ## Formula ownership at the checkpoint
 
 Reference text and drawing ownership are separate decisions. For an intact

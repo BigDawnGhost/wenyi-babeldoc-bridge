@@ -7,6 +7,7 @@ or writer. Only the native typed document and its pools form a checkpoint.
 from __future__ import annotations
 
 import json
+import logging
 from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +17,8 @@ from .preservation.layout import prepare_layout_repair
 
 if TYPE_CHECKING:
     from babeldoc.format.pdf.document_il import il_version_1 as il
+
+logger = logging.getLogger(__name__)
 
 
 class Document:
@@ -167,6 +170,39 @@ class LayoutParser:
         return docs
 
 
+class _NoCancellation:
+    """Extraction is not cancellable; upstream executors only check this flag."""
+
+    @staticmethod
+    def checkpoint() -> None:
+        return None
+
+
+def filter_occluded_text(native: Any, config: Any) -> None:
+    """Verify buried-text candidates by rendering before paragraphs are found.
+
+    BabelDOC marks glyphs that an opaque graphic may cover. Its own stage renders
+    the page with and without them; only covered glyphs are removed, while
+    visible text is still extracted. Without a render it cannot tell them apart.
+    """
+    from babeldoc.rust_callback_bridge import ServiceExecutor
+    from babeldoc.rust_scan_service import ScanFileService
+
+    executor = ServiceExecutor(
+        ScanFileService(), 1, _NoCancellation(), record_requests=False
+    )
+    try:
+        failure = native.filter_occluded(config, executor)
+    finally:
+        executor.close()
+    if failure is not None:
+        logger.warning(
+            "Could not verify text that may be covered by graphics; "
+            "extracting it for translation: %s",
+            failure,
+        )
+
+
 class ParagraphFinder:
     def __init__(self, config):
         self.config = config
@@ -177,6 +213,7 @@ class ParagraphFinder:
         if _sync:
             docs.sync()
         cfg = self.config
+        filter_occluded_text(docs.native, cfg)
         docs.native.paragraphs(
             font_config(cfg.lang_out, cfg.primary_font_family),
             cfg.debug,

@@ -265,6 +265,9 @@ def _build_translation_config(
         no_dual=True,
         watermark_output_mode=bb["WatermarkOutputMode"].NoWatermark,
         ocr_mode="off",
+        # Delete only glyphs that a render proves are covered, so hidden text is
+        # neither translated nor left in the output text layer.
+        remove_occluded_text=True,
         auto_extract_glossary=False,
         only_include_translated_page=True,
     )
